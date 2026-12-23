@@ -10,8 +10,6 @@
 
 **An ultra-lightweight, ad-free, open-source Android client for Ncell — built in 100% pure Kotlin with zero third-party dependencies.**
 
-[Download APK](https://github.com/rohityadav-sas/ncell-lite/releases/latest) · [Features](#features) · [Privacy & Security](#privacy-security--permissions) · [Build from Source](#build-from-source) · [ncell-cli](https://github.com/rohityadav-sas/ncell-cli)
-
 </div>
 
 ---
