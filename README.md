@@ -15,7 +15,7 @@
 ---
 
 > [!IMPORTANT]
-> **Unofficial Client Disclaimer:** `ncell-lite` is an independent, community-built open-source client and is **not affiliated with, endorsed by, or officially connected to Ncell Axiata Limited**. All API calls go directly from your device to Ncell's official HTTPS servers — there is no intermediary server.
+> **Unofficial Client Disclaimer:** `ncell-lite` is an independent, community-built open-source client and is **not affiliated with Ncell Axiata Limited**.
 
 <div align="center">
 
