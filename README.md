@@ -30,7 +30,6 @@ Because `ncell-lite` is open-source and has **zero third-party libraries**, you 
 | Permission | Required? | Purpose |
 | --- | --- | --- |
 | `INTERNET` | Yes | Direct HTTPS communication with official Ncell APIs. |
-| `RECEIVE_SMS` | Optional | Auto-fills incoming Ncell login OTPs if granted; never reads your SMS inbox. |
 | `CAMERA` | Optional | Only requested if you tap the scratch-card PIN scanner inside Recharge. |
 
 ---

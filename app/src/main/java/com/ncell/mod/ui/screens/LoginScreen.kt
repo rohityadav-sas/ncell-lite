@@ -1,14 +1,7 @@
 package com.ncell.mod.ui.screens
 
-import android.Manifest
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Build
-import android.provider.Telephony
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -140,7 +133,6 @@ class OtpScreen(
     private var secondsLeft = 120
     private var tickRunnable: Runnable? = null
     private var busy = false
-    private var smsReceiver: BroadcastReceiver? = null
 
     override fun buildView(): View {
         val root = Ui.vBox(ctx).apply {
@@ -304,42 +296,7 @@ class OtpScreen(
         root.addView(center)
         boxes.firstOrNull()?.requestFocus()
         startTimer(timerBadge, statusText)
-        registerSmsAutoFillIfGranted(boxes) { code -> submitOtp(code) }
         return root
-    }
-
-    /** Silently listens for Ncell OTP SMS only if RECEIVE_SMS is already granted (zero permission popups). */
-    private fun registerSmsAutoFillIfGranted(boxes: List<EditText>, onOtp: (String) -> Unit) {
-        if (ctx.checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) return
-        val rx = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (busy || intent?.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-                val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
-                val sender = msgs.firstOrNull()?.originatingAddress.orEmpty()
-                val body = msgs.joinToString("") { it.messageBody.orEmpty() }
-                val fromNcell = sender.contains("ncell", ignoreCase = true) ||
-                    body.contains("ncell", ignoreCase = true) ||
-                    body.contains("otp", ignoreCase = true) ||
-                    body.contains("verification", ignoreCase = true)
-                if (!fromNcell) return
-                val code = OTP_REGEX.find(body)?.groupValues?.getOrNull(1) ?: return
-                for (k in 0 until 6) {
-                    boxes[k].setText(code[k].toString())
-                }
-                onOtp(code)
-            }
-        }
-        val filter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ctx.registerReceiver(rx, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                ctx.registerReceiver(rx, filter)
-            }
-            smsReceiver = rx
-        } catch (_: Throwable) {
-        }
     }
 
     private fun startTimer(timerBadge: TextView, statusText: TextView) {
@@ -359,17 +316,6 @@ class OtpScreen(
 
     override fun onDestroy() {
         tickRunnable?.let { Async.removeCallbacks(it) }
-        smsReceiver?.let {
-            try {
-                ctx.unregisterReceiver(it)
-            } catch (_: Throwable) {
-            }
-            smsReceiver = null
-        }
         super.onDestroy()
-    }
-
-    companion object {
-        private val OTP_REGEX = Regex("(?<!\\d)(\\d{6})(?!\\d)")
     }
 }

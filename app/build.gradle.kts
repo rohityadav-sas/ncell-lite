@@ -19,8 +19,8 @@ android {
         applicationId = "com.ncell.mod"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
     }
     signingConfigs {
         if (releaseSigningReady) create("release") {
@@ -30,6 +30,7 @@ android {
             keyPassword = signingProperties.getProperty("keyPassword")
             enableV1Signing = false
             enableV2Signing = true
+            enableV3Signing = true
         }
     }
     buildTypes {
