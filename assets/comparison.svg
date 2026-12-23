@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="210" viewBox="0 0 1200 210" role="img" aria-label="Comparison: ~292 KB APK vs ~80+ MB, 0 third-party dependencies, instant cached startup, up to 165Hz smooth UI.">
+  <defs>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#190e2e"/>
+      <stop offset="100%" stop-color="#281247"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="210" rx="18" fill="url(#cardBg)" stroke="#a855f7" stroke-opacity=".26" stroke-width="1.5"/>
+
+  <!-- Metric 1 -->
+  <g transform="translate(36 32)">
+    <text x="0" y="20" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="13" letter-spacing="1.4" fill="#c4b5fd">APK SIZE</text>
+    <text x="0" y="66" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="38" font-weight="700" fill="#ffffff">292 KB</text>
+    <text x="0" y="96" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="14" fill="#d8b4fe">~270× smaller than React Native</text>
+    <rect x="0" y="116" width="236" height="8" rx="4" fill="#ffffff" fill-opacity=".12"/>
+    <rect x="0" y="116" width="14" height="8" rx="4" fill="url(#bar)"/>
+    <text x="0" y="144" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12" fill="#a1a1aa">vs ~80+ MB bloated bundle</text>
+  </g>
+
+  <line x1="304" y1="34" x2="304" y2="176" stroke="#ffffff" stroke-opacity=".10"/>
+
+  <!-- Metric 2 -->
+  <g transform="translate(336 32)">
+    <text x="0" y="20" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="13" letter-spacing="1.4" fill="#c4b5fd">DEPENDENCIES</text>
+    <text x="0" y="66" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="38" font-weight="700" fill="#ffffff">0</text>
+    <text x="0" y="96" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="14" fill="#d8b4fe">100% Pure Kotlin + Android SDK</text>
+    <text x="0" y="128" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12.5" fill="#a1a1aa">No Firebase, no ad SDKs,</text>
+    <text x="0" y="146" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12.5" fill="#a1a1aa">no Compose, no Retrofit bloat</text>
+  </g>
+
+  <line x1="604" y1="34" x2="604" y2="176" stroke="#ffffff" stroke-opacity=".10"/>
+
+  <!-- Metric 3 -->
+  <g transform="translate(636 32)">
+    <text x="0" y="20" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="13" letter-spacing="1.4" fill="#c4b5fd">PERFORMANCE</text>
+    <text x="0" y="66" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="38" font-weight="700" fill="#ffffff">Instant</text>
+    <text x="0" y="96" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="14" fill="#d8b4fe">Frame-1 cache + background sync</text>
+    <text x="0" y="128" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12.5" fill="#a1a1aa">High-refresh-rate ready (up to 165Hz)</text>
+    <text x="0" y="146" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12.5" fill="#a1a1aa">with zero-jank native animations</text>
+  </g>
+
+  <line x1="904" y1="34" x2="904" y2="176" stroke="#ffffff" stroke-opacity=".10"/>
+
+  <!-- Metric 4 -->
+  <g transform="translate(936 32)">
+    <text x="0" y="20" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="13" letter-spacing="1.4" fill="#c4b5fd">SECURITY</text>
+    <text x="0" y="66" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="38" font-weight="700" fill="#ffffff">Keystore</text>
+    <text x="0" y="96" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="14" fill="#d8b4fe">Hardware AES-256-GCM sessions</text>
+    <text x="0" y="128" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12.5" fill="#a1a1aa">HTTPS-only · allowBackup=false</text>
+    <text x="0" y="146" font-family="Segoe UI,system-ui,Arial,sans-serif" font-size="12.5" fill="#a1a1aa">Direct to official Ncell servers only</text>
+  </g>
+</svg>

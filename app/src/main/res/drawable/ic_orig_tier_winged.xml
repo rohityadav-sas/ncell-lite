@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="64"
+    android:viewportHeight="56">
+    <!-- Left wing -->
+    <path
+        android:fillColor="#44000000"
+        android:strokeColor="#66000000"
+        android:strokeWidth="1.5"
+        android:pathData="M16,18L4,14L7,22L14,23ZM15,24L6,23L9,30L15,30ZM16,31L9,31L13,37L17,36Z" />
+    <!-- Right wing -->
+    <path
+        android:fillColor="#44000000"
+        android:strokeColor="#66000000"
+        android:strokeWidth="1.5"
+        android:pathData="M48,18L60,14L57,22L50,23ZM49,24L58,23L55,30L49,30ZM48,31L55,31L51,37L47,36Z" />
+    <!-- Outer hexagon shield -->
+    <path
+        android:fillColor="#55FFFFFF"
+        android:strokeColor="#55000000"
+        android:strokeWidth="2.2"
+        android:pathData="M32,6L50,16V37L32,48L14,37V16Z" />
+    <!-- Inner hexagon -->
+    <path
+        android:fillColor="#44000000"
+        android:pathData="M32,11.5L45,19V34L32,42L19,34V19Z" />
+    <!-- Center star -->
+    <path
+        android:fillColor="#88FFFFFF"
+        android:pathData="M32,18.5L34.4,24.0L40.4,24.5L35.8,28.4L37.2,34.3L32,31.1L26.8,34.3L28.2,28.4L23.6,24.5L29.6,24.0Z" />
+</vector>

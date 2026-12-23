@@ -1,0 +1,20 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+*.p12
+*.pfx
+*.jks
+*.keystore
+signing/
+keystore.properties
+
+# Local audit & development notes
+AGENTS.md
+UI-PARITY.md
+PERFORMANCE.md
+initial-setup.sh
+scripts/frame-sample.sh

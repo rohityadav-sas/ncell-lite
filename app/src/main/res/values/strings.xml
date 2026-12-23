@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Ncell</string>
+    <string name="pin_scan_retry">Keep the digits level and fill the frame. Try again.</string>
+</resources>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group
+        android:scaleX="1.413"
+        android:scaleY="1.413"
+        android:translateX="64.0"
+        android:translateY="118.1">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="@string/wordmark_e" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="@string/wordmark_l" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="@string/wordmark_ll" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="@string/wordmark_c" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="@string/wordmark_n" />
+    </group>
+</vector>
