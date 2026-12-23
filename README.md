@@ -4,8 +4,8 @@
 
 <br/>
 
-[![Pure Kotlin](https://img.shields.io/badge/Pure_Kotlin-0_Dependencies-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#why-292-kb)
-[![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24)-1F9D55?style=for-the-badge&logo=android&logoColor=white)](#download--install)
+[![Pure Kotlin](https://img.shields.io/badge/Pure_Kotlin-0_Dependencies-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#privacy-security--permissions)
+[![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24)-1F9D55?style=for-the-badge&logo=android&logoColor=white)](#build-from-source)
 [![License](https://img.shields.io/badge/License-MIT-3B126B?style=for-the-badge)](LICENSE)
 
 **An ultra-lightweight, ad-free, open-source Android client for Ncell — built in 100% pure Kotlin with zero third-party dependencies.**
@@ -16,8 +16,6 @@
 
 > [!IMPORTANT]
 > **Unofficial Client Disclaimer:** `ncell-lite` is an independent, community-built open-source client and is **not affiliated with Ncell Axiata Limited**.
-
-</div>
 
 ---
 
@@ -64,7 +62,7 @@ No Android Studio required — build from the command line on **Linux** or **Win
 # Generate your own local keystore once (git-ignored)
 ./scripts/setup-keys.sh        # or .\scripts\setup-keys.ps1
 
-# Build signed release APK (~292 KB)
+# Build signed release APK
 ./scripts/apk.sh --release     # or .\scripts\apk.ps1 -Release
 ```
 
