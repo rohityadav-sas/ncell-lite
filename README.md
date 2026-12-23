@@ -4,8 +4,6 @@
 
 <br/>
 
-[![Latest Release](https://img.shields.io/github/v/release/rohityadav-sas/ncell-lite?style=for-the-badge&color=672D91&label=Release)](https://github.com/rohityadav-sas/ncell-lite/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK_Size-~292_KB-D81B60?style=for-the-badge)](https://github.com/rohityadav-sas/ncell-lite/releases/latest)
 [![Pure Kotlin](https://img.shields.io/badge/Pure_Kotlin-0_Dependencies-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#why-292-kb)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24)-1F9D55?style=for-the-badge&logo=android&logoColor=white)](#download--install)
 [![License](https://img.shields.io/badge/License-MIT-3B126B?style=for-the-badge)](LICENSE)
