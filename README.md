@@ -23,30 +23,6 @@
 
 </div>
 
-## Download & Install
-
-1. Download the latest signed APK from [**GitHub Releases**](https://github.com/rohityadav-sas/ncell-lite/releases/latest) (`ncell-lite-v*.apk`, ~292 KB).
-2. Open the downloaded `.apk` on your Android phone (Android 7.0 / API 24 or newer) and allow installation from your browser/file manager if prompted.
-3. Log in with your 10-digit Ncell number and SMS OTP.
-
-> [!TIP]
-> **Automatic updates with Obtainium:** Add `https://github.com/rohityadav-sas/ncell-lite` to [Obtainium](https://github.com/ImranR98/Obtainium) to receive one-tap updates straight from GitHub Releases.
-
----
-
-## Features
-
-Everything you use daily — stripped of ads, promotional popups, and sluggish wrappers:
-
-| Section | What's Included |
-| --- | --- |
-| **Home Dashboard** | Instant cached startup with hairline background sync, main balance & expiry, loyalty tier badge, and **all active packs** (Data, Voice, SMS, Bonus) with live progress bars and exact `Xd Xh` / `Xh Xm` countdowns. |
-| **Packs & Global Search** | Browse Best Offers, Data & Voice, Voice, and SMS with 1:1 horizontal tab swiping, persistent sort & price filters, instant progressive loading, and unified global search across packs & services. |
-| **Recharge** | In-app checkout for **eSewa**, **Khalti**, and **connectIPS** with live bonus tier badges (`+Rs.5` to `+Rs.150`), recent payments, recharge card PIN entry, and an offline camera PIN scanner. |
-| **Shake & Win** | Claim daily surprise Shake & Win offers in one tap (supports both direct and deeplink-backed offers) with inline button loading and zero extra dialogs. |
-| **Quick Access** | **Free SMS** (10 daily web SMS + remaining count), **Gift a Pack**, **Transfer & Request Balance**, **Take Saapati** (loan), **Ncell Rewardz** (loyalty points & tier), **Usage & History** (Data/Voice/SMS/Recharge/Transfer), **Roaming**, and **Ncell Services** (PAYG Data, VoLTE, Global DND, PIN/PUK, SIM Block, Ncell Centres). |
-| **Play & Win** | Optimized in-app WebView portal with SSO login for Ncell games & daily check-in. |
-
 ---
 
 ## Privacy, Security & Permissions
