@@ -19,6 +19,7 @@ import com.ncell.mod.core.firstStr
 import com.ncell.mod.core.str
 import com.ncell.mod.ui.Anim
 import com.ncell.mod.ui.AppNavigator
+import com.ncell.mod.ui.AppUpdater
 import com.ncell.mod.ui.FontWeight
 import com.ncell.mod.ui.IconType
 import com.ncell.mod.ui.Screen
@@ -64,6 +65,9 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
     private var dndTrackBg: GradientDrawable? = null
     private var dndOnLabel: android.widget.TextView? = null
     private var dndOffLabel: android.widget.TextView? = null
+    private var updateSubtitleTv: android.widget.TextView? = null
+    private var updateBadgeTv: android.widget.TextView? = null
+    private var checkingUpdate = false
 
     override fun buildView(): View {
         val root = Ui.vBox(ctx).apply {
@@ -136,8 +140,11 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
             },
             onError = { /* keep cached/default state silently */ },
         )
-        if (lastProfile != null && lastBalance != null &&
-            !lastLoyalty?.firstStr("loyaltyPoints", "currentPoints", "availablePoints", "points", "totalPoints").isNullOrEmpty() &&
+        val loyaltyResolved = lastLoyalty != null && (
+            lastLoyalty?.optBoolean("enrolled", true) == false ||
+                !lastLoyalty?.firstStr("loyaltyPoints", "currentPoints", "availablePoints", "points", "totalPoints").isNullOrEmpty()
+            )
+        if (lastProfile != null && lastBalance != null && loyaltyResolved &&
             fresh("profile") && fresh("balance") && fresh("loyalty_card")) return
 
         syncStrip.setSyncing(fromPull || lastProfile != null)
@@ -154,8 +161,9 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
                 } catch (_: Throwable) {
                     null
                 }
-                val summary = card ?: JSONObject()
-                if (summary.firstStr("loyaltyPoints", "currentPoints", "availablePoints", "points", "totalPoints").isEmpty()) {
+                val summary = card ?: JSONObject().put("enrolled", false)
+                val hasTier = LoyaltyApi.isValidTier(summary.firstStr("loyalty", "loyaltyTier", "tierName", "tier"))
+                if (hasTier && summary.firstStr("loyaltyPoints", "currentPoints", "availablePoints", "points", "totalPoints").isEmpty()) {
                     try {
                         val details = app.auth.authenticated { LoyaltyApi.details(LoyaltyApi.ensureSession(it, app.store)) }
                         val member = details.optJSONObject("loyaltyDetails") ?: details.optJSONObject("data") ?: details
@@ -165,7 +173,7 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
                         // Keep the rest of the profile available if Rewardz is down.
                     }
                 }
-                Triple(prof, bal, summary.takeIf { it.length() > 0 })
+                Triple(prof, bal, summary)
             },
             onSuccess = { (prof, bal, card) ->
                 syncStrip.setSyncing(false)
@@ -267,9 +275,10 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
 
             // Outer inner-panel (#F9F9FA with #EFEFF0 border) containing Loyalty sub-card + 3 date columns
             val innerBox = Ui.card(ctx, fill = 0xFFF9F9FA.toInt(), radiusDp = 12f, borderColor = 0xFFEFEFF0.toInt(), padDp = 8f, elevationDp = 0f)
+            val rawTier = lastLoyalty?.firstStr("loyalty", "loyaltyTier", "tierName", "tier").orEmpty()
+            val enrolled = LoyaltyApi.isValidTier(rawTier)
             val pts = lastLoyalty?.firstStr("loyaltyPoints", "currentPoints", "availablePoints", "points", "totalPoints")
-                ?.toDoubleOrNull()?.let { String.format(Locale.US, "%.2f", it) } ?: "--"
-            val tier = lastLoyalty?.firstStr("loyalty", "loyaltyTier", "tierName").orEmpty().ifEmpty { "BRONZE" }.uppercase(Locale.US)
+                ?.toDoubleOrNull()?.let { String.format(Locale.US, "%.2f", it) }
 
             val loySubCard = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -277,24 +286,47 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
                 setPadding(Theme.dp(ctx, 12f), Theme.dp(ctx, 10f), Theme.dp(ctx, 12f), Theme.dp(ctx, 10f))
                 val pCol = Ui.vBox(ctx).apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(Ui.tv(ctx, "Loyalty Points:", 12.9f, 0xFF424958.toInt()))
+                    addView(Ui.tv(ctx, if (enrolled) "Loyalty Points:" else "Ncell Club:", 12.9f, 0xFF424958.toInt()))
                     addView(Ui.spacer(ctx, 5.5f))
-                    addView(Ui.tv(ctx, pts, 14f, Theme.TEXT_PRIMARY, weight = FontWeight.REGULAR))
+                    addView(
+                        Ui.tv(
+                            ctx,
+                            if (enrolled) (pts ?: "0.00") else "Not enrolled",
+                            14f,
+                            if (enrolled) Theme.TEXT_PRIMARY else Theme.TEXT_SECONDARY,
+                            weight = FontWeight.REGULAR,
+                        ),
+                    )
                 }
                 addView(pCol)
-                val tierPill = Ui.hBox(ctx, Gravity.CENTER).apply {
-                    background = Theme.ripple(Theme.tierGradient(ctx, tier), 0x33FFFFFF)
-                    minimumWidth = Theme.dp(ctx, 99f)
-                    minimumHeight = Theme.dp(ctx, 26f)
-                    setPadding(Theme.dp(ctx, 12f), Theme.dp(ctx, 4f), Theme.dp(ctx, 14f), Theme.dp(ctx, 4f))
-                    isClickable = true
-                    Ui.attachPressScale(this)
-                    setOnClickListener { app.push(RewardzScreen(app)) }
-                    addView(Ui.iconView(ctx, IconType.TIER_WINGED, 0xFF7D450F.toInt(), 16f))
-                    addView(Ui.spacer(ctx, wDp = 5f))
-                    addView(Ui.tv(ctx, tier, 12f, Theme.WHITE, weight = FontWeight.MEDIUM))
+                if (enrolled) {
+                    val tier = rawTier.uppercase(Locale.US)
+                    val tierPill = Ui.hBox(ctx, Gravity.CENTER).apply {
+                        background = Theme.ripple(Theme.tierGradient(ctx, tier), 0x33FFFFFF)
+                        minimumWidth = Theme.dp(ctx, 99f)
+                        minimumHeight = Theme.dp(ctx, 26f)
+                        setPadding(Theme.dp(ctx, 12f), Theme.dp(ctx, 4f), Theme.dp(ctx, 14f), Theme.dp(ctx, 4f))
+                        isClickable = true
+                        Ui.attachPressScale(this)
+                        setOnClickListener { app.push(RewardzScreen(app)) }
+                        addView(Ui.iconView(ctx, IconType.TIER_WINGED, 0xFF7D450F.toInt(), 16f))
+                        addView(Ui.spacer(ctx, wDp = 5f))
+                        addView(Ui.tv(ctx, tier, 12f, Theme.WHITE, weight = FontWeight.MEDIUM))
+                    }
+                    addView(tierPill)
+                } else {
+                    val clubBtn = Ui.hBox(ctx, Gravity.CENTER).apply {
+                        background = Theme.ripple(Theme.roundRect(ctx, Theme.LAVENDER_BG, 14f, 0xFFDCC7F5.toInt(), 1f))
+                        setPadding(Theme.dp(ctx, 11f), Theme.dp(ctx, 5f), Theme.dp(ctx, 11f), Theme.dp(ctx, 5f))
+                        isClickable = true
+                        Ui.attachPressScale(this)
+                        setOnClickListener { app.push(RewardzScreen(app)) }
+                        addView(Ui.iconView(ctx, IconType.CROWN, Theme.PURPLE, 14f))
+                        addView(Ui.spacer(ctx, wDp = 5f))
+                        addView(Ui.tv(ctx, "Learn More", 12f, Theme.PURPLE, weight = FontWeight.MEDIUM))
+                    }
+                    addView(clubBtn)
                 }
-                addView(tierPill)
             }
             loySubCard.translationY = Theme.dpF(ctx, 1.5f)
             innerBox.addView(loySubCard)
@@ -348,6 +380,7 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
                 app.push(SimBlockScreen(app))
             })
             addView(buildDndRow())
+            addView(buildUpdateRow())
         }
         contentBox.addView(securityCard)
         contentBox.addView(Ui.spacer(ctx, 18f))
@@ -377,6 +410,92 @@ class ProfileScreen(app: AppNavigator) : Screen(app) {
         layoutParams = LinearLayout.LayoutParams(sz, sz)
         background = Theme.roundRect(ctx, 0xFFF5F0FA.toInt(), 10f)
         addView(Ui.iconView(ctx, icon, tint, 20f), FrameLayout.LayoutParams(isz, isz, Gravity.CENTER))
+    }
+
+    private fun buildUpdateRow(): LinearLayout {
+        val curVer = AppUpdater.currentDisplayVersion(ctx)
+        val cached = AppUpdater.cachedAvailableUpdate(ctx)
+        return Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
+            background = Theme.ripple(Theme.roundRect(ctx, Theme.WHITE, 10f))
+            setPadding(Theme.dp(ctx, 14f), Theme.dp(ctx, 12f), Theme.dp(ctx, 12f), Theme.dp(ctx, 12f))
+            isClickable = true
+            setOnClickListener { triggerManualUpdateCheck() }
+
+            val sz = Theme.dp(ctx, 38f)
+            val isz = Theme.dp(ctx, 19f)
+            addView(
+                FrameLayout(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(sz, sz)
+                    background = Theme.roundRect(ctx, 0xFFF5F0FA.toInt(), 10f)
+                    addView(AppUpdater.createIconView(ctx, Theme.PURPLE), FrameLayout.LayoutParams(isz, isz, Gravity.CENTER))
+                },
+            )
+            addView(Ui.spacer(ctx, wDp = 13f))
+            val col = Ui.vBox(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(Ui.tv(ctx, "App Updates", 14.5f, Theme.TEXT_PRIMARY, weight = FontWeight.MEDIUM))
+                addView(Ui.spacer(ctx, 2f))
+                val sub = Ui.tv(
+                    ctx,
+                    if (cached != null) "${cached.displayVersion} available · Tap to update" else "$curVer · Tap to check on GitHub",
+                    12.5f,
+                    if (cached != null) Theme.PURPLE else 0xFF6B6E78.toInt(),
+                )
+                updateSubtitleTv = sub
+                addView(sub)
+            }
+            addView(col)
+            val badge = Ui.tv(
+                ctx,
+                cached?.displayVersion ?: "",
+                11.5f,
+                Theme.WHITE,
+                weight = FontWeight.SEMIBOLD,
+                maxLines = 1,
+            ).apply {
+                visibility = if (cached != null) View.VISIBLE else View.GONE
+                background = Theme.roundRect(ctx, Theme.PURPLE, 10f)
+                setPadding(Theme.dp(ctx, 8f), Theme.dp(ctx, 3f), Theme.dp(ctx, 8f), Theme.dp(ctx, 3f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = Theme.dp(ctx, 6f) }
+            }
+            updateBadgeTv = badge
+            addView(badge)
+            addView(Ui.iconView(ctx, IconType.CHEVRON_RIGHT, Theme.TEXT_MUTED, 18f))
+        }
+    }
+
+    private fun triggerManualUpdateCheck() {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        updateSubtitleTv?.setTextColor(Theme.PURPLE)
+        updateSubtitleTv?.text = "Checking GitHub releases…"
+        AppUpdater.check(ctx, force = true) { res ->
+            checkingUpdate = false
+            val curVer = AppUpdater.currentDisplayVersion(ctx)
+            when (res) {
+                is AppUpdater.CheckResult.UpdateAvailable -> {
+                    updateSubtitleTv?.setTextColor(Theme.PURPLE)
+                    updateSubtitleTv?.text = "${res.release.displayVersion} available · Tap to update"
+                    updateBadgeTv?.text = res.release.displayVersion
+                    updateBadgeTv?.visibility = View.VISIBLE
+                    AppUpdater.showUpdateSheet(app, res.release)
+                }
+                is AppUpdater.CheckResult.UpToDate -> {
+                    updateSubtitleTv?.setTextColor(0xFF6B6E78.toInt())
+                    updateSubtitleTv?.text = "$curVer · Up to date"
+                    updateBadgeTv?.visibility = View.GONE
+                    Ui.toast(ctx, "You're on the latest version ($curVer)")
+                }
+                is AppUpdater.CheckResult.Failed -> {
+                    updateSubtitleTv?.setTextColor(0xFF6B6E78.toInt())
+                    updateSubtitleTv?.text = "$curVer · Tap to check on GitHub"
+                    Ui.toast(ctx, res.message)
+                }
+            }
+        }
     }
 
     private fun buildDndRow(): LinearLayout = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {

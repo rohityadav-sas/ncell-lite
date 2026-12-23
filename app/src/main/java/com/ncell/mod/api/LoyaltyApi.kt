@@ -10,12 +10,19 @@ import org.json.JSONObject
 object LoyaltyApi {
     private const val API_KEY = "Loyalty-Platform"
 
-    fun cardDetails(acc: AccountSession): JSONObject {
+    private val INVALID_TIERS = setOf("", "NONE", "NULL", "NA", "N/A", "NOT_ENROLLED", "UNENROLLED", "UNKNOWN")
+
+    fun isValidTier(raw: String?): Boolean {
+        val clean = raw?.trim()?.uppercase(java.util.Locale.US).orEmpty()
+        return clean !in INVALID_TIERS
+    }
+
+    fun cardDetails(acc: AccountSession): JSONObject? {
         val body = JSONObject().apply {
             put("requestHeader", NcellClient.requestHeader(acc.msisdn, "HOME"))
         }
         val resp = NcellClient.post("/v1.0/loyaltymgt/card/details", body, acc.accessToken)
-        return resp.optJSONObject("loyalty") ?: throw NcellException.InvalidResponse()
+        return resp.optJSONObject("loyalty")?.takeIf { it.length() > 0 }
     }
 
     fun ensureSession(acc: AccountSession, store: SessionStore): LoyaltyTokens {

@@ -57,7 +57,8 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
     private var allTransactions: List<JSONObject> = emptyList()
     private var allExpiring: List<JSONObject> = emptyList()
 
-    private var currentTier = "BRONZE"
+    private var enrolled = false
+    private var currentTier = ""
     private var userPoints = 0.0
     private var nextTierName = "SILVER"
     private var remainingSpend = 0.0
@@ -224,15 +225,18 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
 
     private fun loadAllRewardzData(fromSwipe: Boolean = false) {
         val msisdn = app.store.activeMsisdnHint()
-        var hasCachedFull = allOffers.isNotEmpty() || memberDetails != null
+        var hasCachedFull = allOffers.isNotEmpty() || memberDetails != null || enrolled
         if (!fromSwipe && !hasCachedFull && msisdn != null) {
             val fullCache = app.store.readCache(msisdn, "rewardz_full")
             if (fullCache != null) {
                 cardDetails = fullCache.optJSONObject("card")
                 memberDetails = fullCache.optJSONObject("details")
                 val balance = applyCardAndMember(cardDetails, memberDetails)
+                if (fullCache.has("enrolled") && !fullCache.optBoolean("enrolled", false)) {
+                    enrolled = false
+                }
                 val cachedOffers = jsonArrayToObjects(fullCache.optJSONArray("offers"))
-                allOffers = if (cachedOffers.isEmpty() && balance != null && balance < 250) defaultLockedCatalog() else cachedOffers
+                allOffers = if (enrolled && cachedOffers.isEmpty() && balance != null && balance < 250) defaultLockedCatalog() else cachedOffers
                 allTransactions = jsonArrayToObjects(fullCache.optJSONArray("transactions"))
                 allExpiring = jsonArrayToObjects(fullCache.optJSONArray("expiring"))
                 hasCachedFull = true
@@ -244,7 +248,7 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
             }
         }
         if (!fromSwipe && !hasCachedFull) {
-            // Hydrate tier & points instantly from cached loyalty_card while cold-loading full Rewardz
+            // Hydrate tier & points instantly from cached loyalty_card only if enrolled
             msisdn?.let { num ->
                 app.store.readCache(num, "loyalty_card")?.let { cached ->
                     cardDetails = cached
@@ -252,9 +256,11 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
                 }
             }
             bodyBox.removeAllViews()
-            bodyBox.addView(buildTierHeroCard(currentTier, showCurrentBadge = false))
-            bodyBox.addView(Ui.spacer(ctx, 16f))
-            bodyBox.addView(Ui.spinnerView(ctx, minHeightDp = 180f))
+            if (enrolled && currentTier.isNotEmpty()) {
+                bodyBox.addView(buildTierHeroCard(currentTier, showCurrentBadge = false))
+                bodyBox.addView(Ui.spacer(ctx, 16f))
+            }
+            bodyBox.addView(Ui.spinnerView(ctx, minHeightDp = 220f))
         }
 
         // Show hairline SyncStrip when refreshing cached data or triggered by pull-to-refresh
@@ -263,34 +269,39 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
             work = {
                 app.auth.authenticated { acc ->
                     val card = try { LoyaltyApi.cardDetails(acc) } catch (_: Throwable) { null }
-                    val session = LoyaltyApi.ensureSession(acc, app.store)
-                    val details = try { LoyaltyApi.details(session) } catch (_: Throwable) { null }
-                    val offersResp = try { LoyaltyApi.offers(session) } catch (_: Throwable) { null }
-                    val histResp = try { LoyaltyApi.history(session, "ALL") } catch (_: Throwable) { null }
-                    val expResp = try { LoyaltyApi.expiring(session) } catch (_: Throwable) { null }
+                    val session = try {
+                        LoyaltyApi.ensureSession(acc, app.store)
+                    } catch (e: com.ncell.mod.core.NcellException.Api) {
+                        if (card == null) null else throw e
+                    }
+                    val details = if (session != null) try { LoyaltyApi.details(session) } catch (_: Throwable) { null } else null
+                    val offersResp = if (session != null) try { LoyaltyApi.offers(session) } catch (_: Throwable) { null } else null
+                    val histResp = if (session != null) try { LoyaltyApi.history(session, "ALL") } catch (_: Throwable) { null } else null
+                    val expResp = if (session != null) try { LoyaltyApi.expiring(session) } catch (_: Throwable) { null } else null
                     arrayOf(card, session, details, offersResp, histResp, expResp)
                 }
             },
             onSuccess = { arr ->
                 val card = arr[0] as? JSONObject
-                val session = arr[1] as LoyaltyTokens
+                val session = arr[1] as? LoyaltyTokens
                 val details = arr[2] as? JSONObject
                 val offersResp = arr[3] as? JSONObject
                 val histResp = arr[4] as? JSONObject
                 val expResp = arr[5] as? JSONObject
 
                 loyaltySession = session
-                cardDetails = card ?: cardDetails
-                memberDetails = details ?: memberDetails
+                cardDetails = card
+                memberDetails = details
                 val balance = applyCardAndMember(cardDetails, memberDetails)
                 val liveOffers = extractArray(offersResp, "items", "redemptionProducts", "offers", "offerList", "products", "data")
-                // Only use locked previews when the current balance cannot redeem them.
-                allOffers = if (liveOffers.isEmpty() && balance != null && balance < 250) defaultLockedCatalog() else liveOffers
+                // Only use locked previews when enrolled and balance cannot redeem them.
+                allOffers = if (enrolled && liveOffers.isEmpty() && balance != null && balance < 250) defaultLockedCatalog() else liveOffers
                 allTransactions = extractArray(histResp, "items", "transactions", "history", "data")
                 allExpiring = extractArray(expResp, "items", "expiryPoints", "data")
                 if (msisdn != null) {
-                    if (card != null) app.store.writeCache(msisdn, "loyalty_card", card)
+                    app.store.writeCache(msisdn, "loyalty_card", card ?: JSONObject().put("enrolled", false))
                     val snap = JSONObject().apply {
+                        put("enrolled", enrolled)
                         cardDetails?.let { put("card", it) }
                         memberDetails?.let { put("details", it) }
                         put("offers", JSONArray(liveOffers))
@@ -310,8 +321,10 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
                     Ui.toast(ctx, err.message ?: "Refresh failed")
                 } else {
                     bodyBox.removeAllViews()
-                    bodyBox.addView(buildTierHeroCard(currentTier, showCurrentBadge = false))
-                    bodyBox.addView(Ui.spacer(ctx, 16f))
+                    if (enrolled && currentTier.isNotEmpty()) {
+                        bodyBox.addView(buildTierHeroCard(currentTier, showCurrentBadge = false))
+                        bodyBox.addView(Ui.spacer(ctx, 16f))
+                    }
                     bodyBox.addView(Ui.errorCard(ctx, err.message ?: "Unable to load Ncell Rewardz") { loadAllRewardzData(false) })
                 }
             },
@@ -327,16 +340,25 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
 
     private fun applyCardAndMember(card: JSONObject?, details: JSONObject?): Double? {
         val member = details?.optJSONObject("loyaltyDetails") ?: details?.optJSONObject("data") ?: details
-        currentTier = card?.firstStr("loyalty", "loyaltyTier", "tierName", "tier").orEmpty()
+        val rawTier = card?.firstStr("loyalty", "loyaltyTier", "tierName", "tier").orEmpty()
             .ifEmpty { member?.optJSONObject("currentTier")?.firstStr("tierName", "name").orEmpty() }
             .ifEmpty { member?.firstStr("tierName", "tier").orEmpty() }
-            .ifEmpty { "BRONZE" }
-            .uppercase(Locale.US)
+            .trim()
+        val hasValidTier = LoyaltyApi.isValidTier(rawTier)
 
         val ptsStr = card?.str("loyaltyPoints").orEmpty()
             .ifEmpty { member?.firstStr("currentPoints", "availablePoints", "totalPoints", "pointsBalance", "points").orEmpty() }
         val points = ptsStr.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
-        if (points != null) userPoints = points
+        userPoints = points ?: 0.0
+
+        val explicitFlag = when {
+            card?.has("enrolled") == true -> card.optBoolean("enrolled", false)
+            member?.has("isEnrolled") == true -> member.optBoolean("isEnrolled", false)
+            member?.has("enrolled") == true -> member.optBoolean("enrolled", false)
+            else -> null
+        }
+        enrolled = explicitFlag ?: (hasValidTier || (points != null && points > 0.0))
+        currentTier = if (hasValidTier) rawTier.uppercase(Locale.US) else ""
 
         val nextObj = member?.optJSONArray("nextTier")?.optJSONObject(0)
         nextTierName = nextObj?.firstStr("tierName", "name").orEmpty().ifEmpty {
@@ -344,7 +366,7 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
                 "BRONZE" -> "SILVER"
                 "SILVER" -> "GOLD"
                 "GOLD" -> "PLATINUM"
-                else -> "PLATINUM"
+                else -> "BRONZE"
             }
         }.uppercase(Locale.US)
 
@@ -363,6 +385,78 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
         return points
     }
 
+    /** Clean not-enrolled state matching Ncell Club (original app screenshot). */
+    private fun renderNotEnrolledState() {
+        val statusBanner = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
+            background = Theme.roundRect(ctx, Theme.WHITE, 12f, 0xFFE6E6EE.toInt(), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            setPadding(Theme.dp(ctx, 14f), Theme.dp(ctx, 14f), Theme.dp(ctx, 14f), Theme.dp(ctx, 14f))
+            addView(
+                Ui.iconView(ctx, IconType.CROWN, 0xFF7B7F8A.toInt(), 20f).apply {
+                    layoutParams = LinearLayout.LayoutParams(Theme.dp(ctx, 20f), Theme.dp(ctx, 20f))
+                },
+            )
+            addView(Ui.spacer(ctx, wDp = 10f))
+            addView(
+                Ui.tv(ctx, "You are not enrolled for the Ncell Club", 14f, 0xFF5A5E6B.toInt(), weight = FontWeight.REGULAR).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+        }
+        bodyBox.addView(statusBanner)
+        bodyBox.addView(Ui.spacer(ctx, 16f))
+
+        val infoCard = Ui.card(ctx, fill = Theme.WHITE, radiusDp = 16f, borderColor = 0xFFEAEAF2.toInt(), padDp = 0f, elevationDp = 1.5f).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Theme.dp(ctx, 22f), Theme.dp(ctx, 26f), Theme.dp(ctx, 22f), Theme.dp(ctx, 26f))
+
+            val circleSz = Theme.dp(ctx, 56f)
+            addView(
+                FrameLayout(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(circleSz, circleSz)
+                    background = Theme.circle(ctx, 0xFFEEE6F7.toInt())
+                    val iconSz = Theme.dp(ctx, 26f)
+                    addView(
+                        Ui.iconView(ctx, IconType.GIFT, Theme.PURPLE, 26f),
+                        FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER),
+                    )
+                },
+            )
+            addView(Ui.spacer(ctx, 18f))
+
+            val rawText = "Spend NPR 50 or more within 30 days to get enrolled into the Ncell Club."
+            val span = SpannableString(rawText).apply {
+                val start = rawText.indexOf("NPR 50 or more")
+                if (start >= 0) {
+                    setSpan(
+                        android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        start,
+                        start + "NPR 50 or more".length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            }
+            addView(
+                Ui.tv(ctx, "", 15.5f, Theme.TEXT_PRIMARY, weight = FontWeight.REGULAR).apply {
+                    text = span
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setLineSpacing(Theme.dpF(ctx, 3f), 1f)
+                },
+            )
+            addView(Ui.spacer(ctx, 10f))
+            addView(
+                Ui.tv(ctx, "Note: Recharge is excluded.", 13.5f, 0xFF6B6E78.toInt()).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                },
+            )
+        }
+        bodyBox.addView(infoCard)
+        Anim.animateList(bodyBox)
+    }
+
     private fun renderCurrentTab() {
         bodyBox.removeAllViews()
         when (activeTab) {
@@ -373,8 +467,12 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
         }
     }
 
-    /** 1:1 replica of Rewardz Home tab (rz_home_clean.png). */
+    /** Rewardz Home tab (shows Ncell Club enrollment prompt if not enrolled). */
     private fun renderHomeTab() {
+        if (!enrolled || currentTier.isEmpty()) {
+            renderNotEnrolledState()
+            return
+        }
         bodyBox.addView(buildTierHeroCard(currentTier, showCurrentBadge = false))
         bodyBox.addView(Ui.spacer(ctx, 23f))
 
@@ -392,8 +490,12 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
         Anim.animateList(bodyBox)
     }
 
-    /** 1:1 replica of All Rewards tab (rz_rewards.png). */
+    /** All Rewards tab. */
     private fun renderRewardsTab() {
+        if (!enrolled || currentTier.isEmpty()) {
+            renderNotEnrolledState()
+            return
+        }
         bodyBox.addView(buildTierHeroCard(currentTier, showCurrentBadge = false))
         bodyBox.addView(Ui.spacer(ctx, 14f))
 
@@ -503,7 +605,7 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
         val cardRow = Ui.hBox(ctx, Gravity.TOP)
         val cardWidth = (ctx.resources.displayMetrics.widthPixels - Theme.dp(ctx, 56f)).coerceAtLeast(Theme.dp(ctx, 280f))
         for ((i, t) in tiers.withIndex()) {
-            val isCurr = t == currentTier
+            val isCurr = enrolled && t == currentTier
             val c = buildTierHeroCard(t, showCurrentBadge = isCurr).apply {
                 layoutParams = LinearLayout.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
@@ -514,20 +616,22 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
         bodyBox.addView(hScroll)
         bodyBox.addView(Ui.spacer(ctx, 18f))
 
-        // Benefits at Current Tier card
+        // Benefits card
+        val benTitle = if (enrolled && currentTier.isNotEmpty()) "Benefits at $currentTier Tier" else "Ncell Club Benefits"
+        val benTierLabel = if (enrolled && currentTier.isNotEmpty()) currentTier else "All Tiers"
         val benCard = Ui.card(ctx, radiusDp = 16f, padDp = 16f, elevationDp = 1.5f).apply {
-            addView(Ui.tv(ctx, "Benefits at $currentTier Tier", 16.5f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD))
+            addView(Ui.tv(ctx, benTitle, 16.5f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD))
             addView(Ui.spacer(ctx, 14f))
             val row = Ui.hBox(ctx, Gravity.CENTER_VERTICAL)
             val chkWrap = FrameLayout(ctx).apply {
                 val sz = Theme.dp(ctx, 32f)
                 layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = Theme.dp(ctx, 12f) }
-                background = Theme.circle(ctx, Theme.GREEN_BG)
+                background = Theme.circle(ctx, Theme.LAVENDER_BG)
                 addView(
                     FrameLayout(ctx).apply {
                         val inSz = Theme.dp(ctx, 20f)
                         layoutParams = FrameLayout.LayoutParams(inSz, inSz, Gravity.CENTER)
-                        background = Theme.circle(ctx, Theme.GREEN_CHECK)
+                        background = Theme.circle(ctx, Theme.PURPLE)
                         addView(
                             Ui.iconView(ctx, IconType.CHECK, Theme.WHITE, 11f),
                             FrameLayout.LayoutParams(Theme.dp(ctx, 11f), Theme.dp(ctx, 11f), Gravity.CENTER),
@@ -537,7 +641,7 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
             }
             val col = Ui.vBox(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                addView(Ui.tv(ctx, currentTier, 15.5f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD))
+                addView(Ui.tv(ctx, benTierLabel, 15.5f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD))
                 addView(Ui.spacer(ctx, 3f))
                 addView(Ui.tv(ctx, "Redeem telco rewards using Ncell Points.", 14f, Theme.TEXT_SECONDARY))
             }
@@ -874,7 +978,7 @@ class RewardzScreen(app: AppNavigator) : Screen(app) {
         val msisdn = app.store.activeMsisdnHint().orEmpty()
         val ptsFmt = if (userPoints == userPoints.toLong().toDouble()) userPoints.toLong().toString()
         else String.format(Locale.US, "%.0f", userPoints)
-        val isOwnTier = tier == currentTier
+        val isOwnTier = enrolled && tier == currentTier
 
         val bronze = tier.equals("BRONZE", true)
         return object : LinearLayout(ctx) {

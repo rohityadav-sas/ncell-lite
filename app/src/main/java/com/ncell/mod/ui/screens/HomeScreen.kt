@@ -16,6 +16,7 @@ import com.ncell.mod.core.NepalTime
 import com.ncell.mod.core.firstStr
 import com.ncell.mod.core.str
 import com.ncell.mod.ui.AppNavigator
+import com.ncell.mod.ui.AppUpdater
 import com.ncell.mod.ui.FontWeight
 import com.ncell.mod.ui.IconDrawables
 import com.ncell.mod.ui.IconType
@@ -46,11 +47,16 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
     private var dotPulse: android.animation.ObjectAnimator? = null
     private lateinit var quickAccess: LinearLayout
     private lateinit var accountCard: LinearLayout
+    private lateinit var updateBannerSlot: FrameLayout
     private lateinit var packsPanel: LinearLayout
     private lateinit var shakeWin: ShakeWinController
     private var refreshing = false
     private var cacheLoaded = false
-    private val refreshAfterDraw = Runnable { refreshAll() }
+    private var updateCheckedThisSession = false
+    private val refreshAfterDraw = Runnable {
+        refreshAll()
+        checkForAppUpdate()
+    }
     private var lastRefreshStartedAtMs = 0L
 
     private var lastBalance: JSONObject? = null
@@ -117,6 +123,8 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
         }
 
         bodyContainer.addView(buildAccountCard())
+        updateBannerSlot = FrameLayout(ctx).apply { visibility = View.GONE }
+        bodyContainer.addView(updateBannerSlot, LinearLayout.LayoutParams(-1, -2))
         quickAccess = buildQuickAccessSection()
         bodyContainer.addView(quickAccess, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = Theme.dp(ctx, 16f)
@@ -281,10 +289,10 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
             addView(paidBadge)
             addView(Ui.weightSpacer(ctx))
 
-            tierTv = Ui.tv(ctx, "BRONZE", 12f, Theme.WHITE, weight = FontWeight.MEDIUM).apply {
+            tierTv = Ui.tv(ctx, "", 12f, Theme.WHITE, weight = FontWeight.MEDIUM).apply {
+                visibility = View.GONE
                 mark(IconType.TIER_EMBLEM, 0xFF7D450F.toInt(), 15f, 6f)
                 letterSpacing = 0.04f
-                background = Theme.ripple(Theme.tierGradient(ctx, "BRONZE"), 0x33FFFFFF)
                 setPadding(Theme.dp(ctx, 11f), Theme.dp(ctx, 4.5f), Theme.dp(ctx, 13f), Theme.dp(ctx, 4.5f))
                 Ui.attachPressScale(this)
                 setOnClickListener { app.push(RewardzScreen(app)) }
@@ -538,7 +546,7 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
         launch(
             work = {
                 val value = app.auth.authenticated { LoyaltyApi.cardDetails(it) }
-                value to value.toString()
+                value to (value?.toString() ?: "{\"enrolled\":false}")
             },
             onSuccess = { (card, encoded) ->
                 lastLoyaltyCard = card
@@ -546,7 +554,10 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
                 renderTier()
                 markOneDone()
             },
-            onError = { markOneDone() },
+            onError = {
+                renderTier()
+                markOneDone()
+            },
         )
     }
 
@@ -581,32 +592,134 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
         renderActivePacksPanel(bal)
     }
 
-    private fun renderTier() {
-        val card = lastLoyaltyCard ?: return
-        val tier = card.firstStr("loyalty", "loyaltyTier", "tierName", "tier")
-        if (tier.isNotEmpty()) {
-            val label = tier.uppercase(Locale.US)
-            val startHex = card.str("pillGradientStart")
-            val endHex = card.str("pillGradientEnd")
-            val style = Triple(label, startHex, endHex)
-            if (tierTv.tag == style) return
-            tierTv.tag = style
-            tierTv.text = label
-            val bg = try {
-                if (startHex.startsWith("#") && endHex.startsWith("#")) {
-                    Theme.gradientRect(
-                        ctx,
-                        Color.parseColor(startHex),
-                        Color.parseColor(endHex),
-                        20f,
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                    )
-                } else Theme.tierGradient(ctx, tier)
-            } catch (_: Throwable) {
-                Theme.tierGradient(ctx, tier)
+    private fun checkForAppUpdate() {
+        if (updateCheckedThisSession) return
+        updateCheckedThisSession = true
+        AppUpdater.check(ctx, force = false) { res ->
+            if (!::updateBannerSlot.isInitialized) return@check
+            if (res is AppUpdater.CheckResult.UpdateAvailable && !AppUpdater.isDismissed(ctx, res.release.tag)) {
+                showUpdateBanner(res.release)
             }
-            tierTv.background = Theme.ripple(bg, 0x33FFFFFF)
         }
+    }
+
+    private fun showUpdateBanner(info: AppUpdater.ReleaseInfo) {
+        updateBannerSlot.removeAllViews()
+        val card = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
+            background = Theme.ripple(Theme.roundRect(ctx, 0xFFFAF6FE.toInt(), 14f, 0xFFDCC7F5.toInt(), 1f))
+            val hp = Theme.dp(ctx, 12f)
+            val vp = Theme.dp(ctx, 10f)
+            setPadding(hp, vp, Theme.dp(ctx, 8f), vp)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = Theme.dp(ctx, 12f)
+            }
+            isClickable = true
+            Ui.attachPressScale(this)
+            setOnClickListener {
+                AppUpdater.showUpdateSheet(app, info) {
+                    updateBannerSlot.visibility = View.GONE
+                }
+            }
+
+            val badgeSz = Theme.dp(ctx, 36f)
+            addView(
+                FrameLayout(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(badgeSz, badgeSz)
+                    background = Theme.roundRect(ctx, Theme.LAVENDER_BG, 10f)
+                    val isz = Theme.dp(ctx, 18f)
+                    addView(
+                        AppUpdater.createIconView(ctx, Theme.PURPLE),
+                        FrameLayout.LayoutParams(isz, isz, Gravity.CENTER),
+                    )
+                },
+            )
+            addView(Ui.spacer(ctx, wDp = 10f))
+            addView(
+                Ui.vBox(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(
+                        Ui.tv(
+                            ctx,
+                            "Update ${info.displayVersion} available",
+                            13.8f,
+                            Theme.TEXT_PRIMARY,
+                            weight = FontWeight.SEMIBOLD,
+                            maxLines = 1,
+                        ),
+                    )
+                    addView(Ui.spacer(ctx, 1.5f))
+                    val sub = if (info.formattedSize.isNotEmpty()) "${info.formattedSize} · Tap to view changes"
+                    else "Tap to view changes"
+                    addView(Ui.tv(ctx, sub, 11.8f, Theme.TEXT_SECONDARY, maxLines = 1))
+                },
+            )
+            addView(Ui.spacer(ctx, wDp = 8f))
+            addView(
+                Ui.tv(ctx, "Update", 12f, Theme.WHITE, weight = FontWeight.SEMIBOLD, maxLines = 1).apply {
+                    background = Theme.roundRect(ctx, Theme.PURPLE, 10f)
+                    setPadding(Theme.dp(ctx, 11f), Theme.dp(ctx, 5.5f), Theme.dp(ctx, 11f), Theme.dp(ctx, 5.5f))
+                },
+            )
+            val closeSz = Theme.dp(ctx, 30f)
+            addView(
+                FrameLayout(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(closeSz, closeSz).apply {
+                        marginStart = Theme.dp(ctx, 4f)
+                    }
+                    background = Theme.ripple(Theme.circle(ctx, Color.TRANSPARENT))
+                    isClickable = true
+                    setOnClickListener {
+                        AppUpdater.dismissTag(ctx, info.tag)
+                        updateBannerSlot.visibility = View.GONE
+                    }
+                    val csz = Theme.dp(ctx, 14f)
+                    addView(
+                        Ui.iconView(ctx, IconType.CLOSE, Theme.TEXT_MUTED, 14f),
+                        FrameLayout.LayoutParams(csz, csz, Gravity.CENTER),
+                    )
+                },
+            )
+        }
+        updateBannerSlot.addView(card)
+        updateBannerSlot.visibility = View.VISIBLE
+        card.alpha = 0f
+        card.translationY = -Theme.dpF(ctx, 6f)
+        card.animate().alpha(1f).translationY(0f).setDuration(220L).setInterpolator(com.ncell.mod.ui.Anim.appleEase).start()
+    }
+
+    private fun renderTier() {
+        val card = lastLoyaltyCard
+        val rawTier = card?.firstStr("loyalty", "loyaltyTier", "tierName", "tier").orEmpty()
+        if (!LoyaltyApi.isValidTier(rawTier)) {
+            tierTv.visibility = View.GONE
+            tierTv.tag = null
+            return
+        }
+        tierTv.visibility = View.VISIBLE
+        val label = rawTier.uppercase(Locale.US)
+        val startHex = card?.str("pillGradientStart").orEmpty()
+        val endHex = card?.str("pillGradientEnd").orEmpty()
+        val style = Triple(label, startHex, endHex)
+        if (tierTv.tag == style) return
+        tierTv.tag = style
+        tierTv.text = label
+        val bg = try {
+            if (startHex.startsWith("#") && endHex.startsWith("#")) {
+                Theme.gradientRect(
+                    ctx,
+                    Color.parseColor(startHex),
+                    Color.parseColor(endHex),
+                    20f,
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                )
+            } else Theme.tierGradient(ctx, rawTier)
+        } catch (_: Throwable) {
+            Theme.tierGradient(ctx, rawTier)
+        }
+        tierTv.background = Theme.ripple(bg, 0x33FFFFFF)
     }
 
     private fun formatNum(value: Double): String {
