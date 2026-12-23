@@ -36,19 +36,8 @@ Because `ncell-lite` is open-source and has **zero third-party libraries**, you 
 | Permission | Required? | Purpose |
 | --- | --- | --- |
 | `INTERNET` | Yes | Direct HTTPS communication with official Ncell APIs. |
-| `RECEIVE_SMS` | Optional | Auto-fills incoming Ncell login OTPs if granted; never prompts on startup and never reads your SMS inbox. |
+| `RECEIVE_SMS` | Optional | Auto-fills incoming Ncell login OTPs if granted; never reads your SMS inbox. |
 | `CAMERA` | Optional | Only requested if you tap the scratch-card PIN scanner inside Recharge. |
-
----
-
-## Why ~292 KB?
-
-Most modern apps ship tens of megabytes of JavaScript runtimes, cross-platform bridges, analytics SDKs, ad frameworks, and bundled fonts. `ncell-lite` takes the opposite approach:
-
-- **Zero third-party dependencies** — built purely on Kotlin + native Android framework Views (`HttpURLConnection`, `org.json`, Canvas vector drawables, `ValueAnimator`).
-- **Frame-1 cached rendering** — renders your last known balance and active packs immediately on launch while refreshing quietly in the background.
-- **High-refresh-rate smooth** — native display refresh rate support (up to 165Hz) with custom cubic-bezier curves and zero layout shifts.
-- **R8 full minification + resource shrinking** — compiles down to a single **~292 KB** signed APK.
 
 ---
 
@@ -84,12 +73,6 @@ No Android Studio required — build from the command line on **Linux** or **Win
 ```
 
 The signed APK is output to `app/build/outputs/apk/release/app-release.apk`.
-
----
-
-## Related Project
-
-Prefer the terminal or want automated daily 100MB + Play & Win runs? Check out [**ncell-cli**](https://github.com/rohityadav-sas/ncell-cli) — the companion Rust CLI for Linux & Windows.
 
 ---
 
