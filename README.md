@@ -17,10 +17,6 @@
 > [!IMPORTANT]
 > **Unofficial Client Disclaimer:** `ncell-lite` is an independent, community-built open-source client and is **not affiliated with Ncell Axiata Limited**.
 
-<div align="center">
-
-![Architecture & Metrics Comparison](assets/comparison.svg)
-
 </div>
 
 ---
