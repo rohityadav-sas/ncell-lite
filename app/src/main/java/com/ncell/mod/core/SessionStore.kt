@@ -91,9 +91,9 @@ class SessionStore(context: Context) {
         // No vault or catalog work on a fresh Login. Older installations without
         // a hint still restore their session through activeAccount() below.
         if (!prefs.contains("vault_v1")) vaultLoaded = true
-        else Async.runBg {
-            ensureVaultLoaded()
-            pruneLegacyCache()
+        Async.runBg {
+            if (prefs.contains("vault_v1")) ensureVaultLoaded()
+            migrateAndPruneLegacyCache()
         }
     }
 
@@ -215,11 +215,11 @@ class SessionStore(context: Context) {
                 }
             }
         }
-        cachePrefs.edit().putString("linked_accounts_v1", arr.toString()).apply()
+        writeEncryptedCacheString("linked_accounts_v1", arr.toString())
     }
 
     fun removeLinkedNumber(msisdn: String) {
-        val raw = cachePrefs.getString("linked_accounts_v1", null) ?: return
+        val raw = readEncryptedCacheString("linked_accounts_v1") ?: return
         try {
             val arr = JSONArray(raw)
             val next = JSONArray()
@@ -227,7 +227,7 @@ class SessionStore(context: Context) {
                 val obj = arr.optJSONObject(i) ?: continue
                 if (obj.optString("msisdn") != msisdn) next.put(obj)
             }
-            cachePrefs.edit().putString("linked_accounts_v1", next.toString()).apply()
+            writeEncryptedCacheString("linked_accounts_v1", next.toString())
         } catch (_: Throwable) {
         }
     }
@@ -236,7 +236,7 @@ class SessionStore(context: Context) {
     fun linkedAccountsForDisplay(): List<LinkedAccount> {
         val out = ArrayList<LinkedAccount>()
         val seen = HashSet<String>()
-        val raw = cachePrefs.getString("linked_accounts_v1", null)
+        val raw = readEncryptedCacheString("linked_accounts_v1")
         if (raw != null) {
             try {
                 val arr = JSONArray(raw)
@@ -390,18 +390,101 @@ class SessionStore(context: Context) {
         loyaltyByMsisdn[msisdn] = tokens
     }
 
-    // One-time cleanup for installations that predate removal of the inbox and Home ads.
-    private fun pruneLegacyCache() {
-        if (cachePrefs.getBoolean("pruned_v1", false)) return
-        val changes = cachePrefs.edit()
-        for (key in cachePrefs.all.keys) {
-            val base = key.removeSuffix("_ts")
-            if (base.endsWith("_local_inbox") || base.endsWith("_best_offers")) changes.remove(key)
+    // Cache values are AES-256-GCM encrypted with the same AndroidKeyStore key
+    // as the token vault (see Crypto), tagged with this prefix. The profile
+    // cache contains PIN/PUK, so nothing account-related stays plaintext.
+    // Only the active-number hint in the separate prefs file stays plain, for
+    // frame-1 cold start. Legacy plaintext entries (pre-encryption installs)
+    // are migrated in place, preserving their original timestamp so stale
+    // entries do not suddenly look fresh.
+    private fun encodeCacheValue(plain: String): String? =
+        Crypto.encryptLocalOrNull(plain)?.let { ENCRYPTED_CACHE_PREFIX + it }
+
+    private fun decodeCacheValue(raw: String): String? =
+        if (raw.startsWith(ENCRYPTED_CACHE_PREFIX)) {
+            Crypto.decryptLocal(raw.removePrefix(ENCRYPTED_CACHE_PREFIX))
+        } else {
+            raw // legacy plaintext, migrated by the caller / startup sweep
         }
-        changes.putBoolean("pruned_v1", true).apply()
+
+    private fun writeEncryptedCacheString(fullKey: String, plain: String) {
+        val encoded = encodeCacheValue(plain)
+        // Fail closed: if encryption is unavailable, drop the entry rather
+        // than persisting account data in plaintext.
+        synchronized(lock) {
+            val editor = cachePrefs.edit()
+            if (encoded == null) editor.remove(fullKey) else editor.putString(fullKey, encoded)
+            editor.apply()
+        }
     }
 
-    // Instant SWR JSON cache (per-account key)
+    private fun readEncryptedCacheString(fullKey: String): String? {
+        val raw = cachePrefs.getString(fullKey, null) ?: return null
+        val plain = decodeCacheValue(raw)
+        if (plain == null) {
+            // Key lost/invalidated: drop the unreadable entry and let the
+            // caller re-fetch instead of serving or keeping dead ciphertext.
+            cachePrefs.edit().remove(fullKey).remove("${fullKey}_ts").apply()
+            return null
+        }
+        if (!raw.startsWith(ENCRYPTED_CACHE_PREFIX)) {
+            Async.runBg { migrateLegacyCacheEntry(fullKey, raw) }
+        }
+        return plain
+    }
+
+    private fun migrateLegacyCacheEntry(fullKey: String, legacyRaw: String) {
+        if (cachePrefs.getString(fullKey, null) != legacyRaw) return
+        val encoded = encodeCacheValue(legacyRaw) ?: return
+        synchronized(lock) {
+            if (cachePrefs.getString(fullKey, null) == legacyRaw) {
+                // Value only: the *_ts entry is untouched, so freshness is preserved.
+                cachePrefs.edit().putString(fullKey, encoded).apply()
+            }
+        }
+    }
+
+    // Startup sweep (background thread): encrypt any legacy plaintext cache
+    // entries even if they are never read again, and one-time cleanup for
+    // installations that predate removal of the inbox and Home ads.
+    private fun migrateAndPruneLegacyCache() {
+        val prune = !cachePrefs.getBoolean("pruned_v1", false)
+        val removals = ArrayList<String>()
+        val migrations = ArrayList<Triple<String, String, String>>() // key, legacy, encoded
+        for ((key, value) in cachePrefs.all) {
+            val base = key.removeSuffix("_ts")
+            if (prune && (base.endsWith("_local_inbox") || base.endsWith("_best_offers"))) {
+                removals.add(key)
+            } else if (value is String && !key.endsWith("_ts") &&
+                !value.startsWith(ENCRYPTED_CACHE_PREFIX)
+            ) {
+                encodeCacheValue(value)?.let { migrations.add(Triple(key, value, it)) }
+            }
+        }
+        if (removals.isEmpty() && migrations.isEmpty() && !prune) return
+        synchronized(lock) {
+            val changes = cachePrefs.edit()
+            var dirty = false
+            for (key in removals) {
+                changes.remove(key)
+                dirty = true
+            }
+            for ((key, legacy, encoded) in migrations) {
+                // Skip entries a fresh write already replaced while encoding.
+                if (cachePrefs.getString(key, null) == legacy) {
+                    changes.putString(key, encoded)
+                    dirty = true
+                }
+            }
+            if (prune) {
+                changes.putBoolean("pruned_v1", true)
+                dirty = true
+            }
+            if (dirty) changes.apply()
+        }
+    }
+
+    // Instant SWR JSON cache (per-account key), encrypted at rest.
     fun cacheTimestamp(msisdn: String, key: String): Long =
         cachePrefs.getLong("${msisdn}_${key}_ts", 0L)
 
@@ -414,9 +497,9 @@ class SessionStore(context: Context) {
         val fullKey = "${msisdn}_$key"
         val ts = cachePrefs.getLong("${fullKey}_ts", 0L)
         if (ts == 0L || System.currentTimeMillis() - ts > maxAgeMs) return null
-        val raw = cachePrefs.getString(fullKey, null) ?: return null
+        val plain = readEncryptedCacheString(fullKey) ?: return null
         return try {
-            JSONObject(raw)
+            JSONObject(plain)
         } catch (_: Throwable) {
             null
         }
@@ -427,10 +510,17 @@ class SessionStore(context: Context) {
 
     fun writeEncodedCache(msisdn: String, key: String, json: String) {
         val fullKey = "${msisdn}_$key"
-        cachePrefs.edit()
-            .putString(fullKey, json)
-            .putLong("${fullKey}_ts", System.currentTimeMillis())
-            .apply()
+        val encoded = encodeCacheValue(json)
+        synchronized(lock) {
+            val editor = cachePrefs.edit()
+            if (encoded == null) {
+                editor.remove(fullKey).remove("${fullKey}_ts")
+            } else {
+                editor.putString(fullKey, encoded)
+                    .putLong("${fullKey}_ts", System.currentTimeMillis())
+            }
+            editor.apply()
+        }
     }
 
     private fun clearCacheFor(msisdn: String) {
@@ -440,5 +530,9 @@ class SessionStore(context: Context) {
             if (k.startsWith(prefix)) editor.remove(k)
         }
         editor.apply()
+    }
+
+    private companion object {
+        const val ENCRYPTED_CACHE_PREFIX = "enc:v1:"
     }
 }

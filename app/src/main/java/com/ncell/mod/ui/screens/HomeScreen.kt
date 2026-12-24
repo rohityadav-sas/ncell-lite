@@ -49,7 +49,14 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
     private lateinit var accountCard: LinearLayout
     private lateinit var updateBannerSlot: FrameLayout
     private lateinit var packsPanel: LinearLayout
+    private lateinit var freePackSlot: FrameLayout
     private lateinit var shakeWin: ShakeWinController
+    private var freePack: JSONObject? = null
+    private var freePackClaimedToday = false
+    private var freePackClaiming = false
+    private var freePackCatalogLoading = false
+    private var freePackError: String? = null
+    private var lastFreePackCheckMs = 0L
     private var refreshing = false
     private var cacheLoaded = false
     private var updateCheckedThisSession = false
@@ -128,6 +135,12 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
         quickAccess = buildQuickAccessSection()
         bodyContainer.addView(quickAccess, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = Theme.dp(ctx, 16f)
+        })
+        // Daily free 100MB pack, pinned above Shake & Win so it is visible
+        // and claimable on one screen. Hidden until a pack is matched.
+        freePackSlot = FrameLayout(ctx).apply { visibility = View.GONE }
+        bodyContainer.addView(freePackSlot, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = Theme.dp(ctx, 12f)
         })
         shakeWin = ShakeWinController(this, app) { refreshAll(force = true) }
         bodyContainer.addView(buildShakeWinBanner(), LinearLayout.LayoutParams(-1, -2).apply {
@@ -458,9 +471,183 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
             addView(Ui.iconView(ctx, IconType.CHEVRON_RIGHT, Theme.PURPLE, 16f, 1.8f))
         }
 
+    /**
+     * Finds the daily Rs. 0 / 100MB pack (see PacksScreen.findFreeDailyDataPack)
+     * from the cached catalog first, refreshing the catalog in the background
+     * only when it is stale. Never blocks the Home refresh or its sync state.
+     */
+    private fun refreshFreePack() {
+        val msisdn = app.store.activeMsisdnHint() ?: return
+        if (freePackCatalogLoading || freePackClaiming) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val recheckAfterMs = if (freePack != null) 30 * 60_000L else 5 * 60_000L
+        if (lastFreePackCheckMs != 0L && now - lastFreePackCheckMs < recheckAfterMs) {
+            renderFreePack()
+            return
+        }
+        lastFreePackCheckMs = now
+        freePackCatalogLoading = true
+        launch(
+            work = {
+                val today = NepalTime.dateBounds(1).endDate
+                val claimed = app.store.readCache(msisdn, "free_daily_pack")
+                    ?.optString("date") == today
+                val cached = app.store.readCache(msisdn, "plans_all")
+                val cachedPack = cached?.let { PacksScreen.findFreeDailyDataPack(it) }
+                val ageMs = System.currentTimeMillis() -
+                    app.store.cacheTimestamp(msisdn, "plans_all")
+                val freshEnough = cached != null &&
+                    ageMs in 0..(if (cachedPack != null) 6 * 60 * 60_000L else 30 * 60_000L)
+                if (freshEnough) {
+                    cachedPack to claimed
+                } else {
+                    try {
+                        val plans = app.auth.authenticated { AccountApi.fetchAllPlans(it) }
+                        app.store.writeEncodedCache(msisdn, "plans_all", plans.toString())
+                        PacksScreen.findFreeDailyDataPack(plans) to claimed
+                    } catch (t: Throwable) {
+                        // Keep showing the cached pack offline; only surface
+                        // the failure when there is nothing cached to show.
+                        if (cachedPack != null || claimed) cachedPack to claimed else throw t
+                    }
+                }
+            },
+            onSuccess = { (pack, claimed) ->
+                freePackCatalogLoading = false
+                if (msisdn != app.store.activeMsisdnHint()) return@launch
+                freePack = pack
+                freePackClaimedToday = claimed
+                renderFreePack()
+            },
+            onError = {
+                freePackCatalogLoading = false
+                renderFreePack()
+            },
+        )
+    }
+
+    private fun renderFreePack() {
+        if (!::freePackSlot.isInitialized) return
+        val pack = freePack
+        if (pack == null && !freePackClaimedToday) {
+            freePackSlot.visibility = View.GONE
+            freePackSlot.removeAllViews()
+            return
+        }
+        val title = pack?.let { PacksScreen.cleanPackTitle(it) } ?: "Daily free 100MB"
+        val subtitle = when {
+            freePackClaimedToday -> "Claimed today · back tomorrow"
+            freePackError != null -> freePackError.orEmpty()
+            else -> "Rs. 0 · 100 MB data · valid 1 day"
+        }
+        val buttonLabel = when {
+            freePackClaiming -> "Claiming…"
+            freePackClaimedToday -> "Claimed"
+            freePackError != null -> "Retry"
+            else -> "Claim"
+        }
+        freePackSlot.removeAllViews()
+        freePackSlot.addView(
+            Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
+                background = Theme.ripple(Theme.roundRect(ctx, Theme.WHITE, 14f, 0xFFEDE2F4.toInt(), 1f))
+                elevation = Theme.dpF(ctx, 1f)
+                val hp = Theme.dp(ctx, 14f)
+                val vp = Theme.dp(ctx, 12f)
+                setPadding(hp, vp, hp, vp)
+                isClickable = pack != null
+                if (pack != null) {
+                    Ui.attachPressScale(this)
+                    setOnClickListener { PacksScreen.showPackDetailSheet(app, pack) }
+                }
+                val badgeSz = Theme.dp(ctx, 40f)
+                addView(
+                    FrameLayout(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(badgeSz, badgeSz)
+                        background = Theme.roundRect(ctx, 0xFFF5F0FA.toInt(), 12f)
+                        val isz = Theme.dp(ctx, 22f)
+                        addView(
+                            Ui.iconView(ctx, IconType.GIFT_COLOR, Theme.PURPLE, 22f, 1.6f),
+                            FrameLayout.LayoutParams(isz, isz, Gravity.CENTER),
+                        )
+                    },
+                )
+                addView(Ui.spacer(ctx, wDp = 12f))
+                addView(
+                    Ui.vBox(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        addView(Ui.tv(ctx, title, 14.5f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD, maxLines = 1))
+                        addView(Ui.spacer(ctx, 2f))
+                        addView(Ui.tv(ctx, subtitle, 12f, Theme.TEXT_SECONDARY, maxLines = 2))
+                    },
+                )
+                addView(Ui.spacer(ctx, wDp = 8f))
+                addView(
+                    Ui.primaryButton(ctx, buttonLabel, Theme.PURPLE, radiusDp = 10f, heightDp = 36f) {
+                        claimFreePack()
+                    }.apply {
+                        textSize = 13.5f
+                        setPadding(Theme.dp(ctx, 16f), 0, Theme.dp(ctx, 16f), 0)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Theme.dp(ctx, 36f),
+                        )
+                        minimumWidth = Theme.dp(ctx, 76f)
+                        isEnabled = !freePackClaiming && !freePackClaimedToday
+                        alpha = if (isEnabled) 1f else 0.65f
+                    },
+                )
+            },
+            FrameLayout.LayoutParams(-1, -2),
+        )
+        freePackSlot.visibility = View.VISIBLE
+    }
+
+    private fun claimFreePack() {
+        val pack = freePack ?: return
+        val msisdn = app.store.activeMsisdnHint() ?: return
+        if (freePackClaiming || freePackClaimedToday) return
+        // Re-verify at tap time: never subscribe to anything that is not
+        // still an explicit Rs. 0, 1-day, 100MB pack.
+        if (!PacksScreen.isFreeDailyDataPack(pack)) {
+            freePackError = "This pack changed. Open Packs to check it first."
+            renderFreePack()
+            return
+        }
+        freePackClaiming = true
+        freePackError = null
+        renderFreePack()
+        launch(
+            work = { app.auth.authenticated { AccountApi.subscribe(it, pack) } },
+            onSuccess = {
+                freePackClaiming = false
+                if (msisdn != app.store.activeMsisdnHint()) return@launch
+                freePackClaimedToday = true
+                app.store.writeCache(
+                    msisdn,
+                    "free_daily_pack",
+                    JSONObject()
+                        .put("date", NepalTime.dateBounds(1).endDate)
+                        .put(
+                            "code",
+                            pack.optJSONObject("techInfo")?.optString("subscriptionCode").orEmpty(),
+                        ),
+                )
+                renderFreePack()
+                Ui.toast(ctx, "Free 100MB pack claimed")
+                refreshAll(force = true)
+            },
+            onError = { err ->
+                freePackClaiming = false
+                freePackError = err.message ?: "Could not claim this pack"
+                renderFreePack()
+                Ui.toast(ctx, freePackError.orEmpty())
+            },
+        )
+    }
+
     private fun loadCachedAndRender() {
         val msisdn = app.store.activeMsisdnHint() ?: return
-        // Read plain SharedPreferences cache immediately for zero-flash frame-1 startup.
+        // Read the encrypted cache immediately for zero-flash frame-1 startup.
         if (lastBalance == null) {
             app.store.readCache(msisdn, "balance")?.let {
                 lastBalance = it
@@ -480,6 +667,7 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
                 renderTier()
             }
         }
+        refreshFreePack()
     }
 
     private fun refreshAll(fromSwipe: Boolean = false, force: Boolean = false) {
@@ -493,6 +681,7 @@ class HomeScreen(app: AppNavigator) : Screen(app) {
         refreshing = true
         lastRefreshStartedAtMs = now
         setSyncState(0, msisdn)
+        refreshFreePack()
         var pending = 3
         var balanceFailed = false
         fun markOneDone() {

@@ -39,6 +39,16 @@ object NcellClient {
     fun requestHeader(acc: AccountSession, action: String): JSONObject =
         requestHeader(acc.msisdn, action, acc.deviceId)
 
+    /** Request body with the standard header; [configure] adds endpoint fields. */
+    fun body(
+        acc: AccountSession,
+        action: String,
+        configure: JSONObject.() -> Unit = {},
+    ): JSONObject = JSONObject().apply {
+        configure()
+        put("requestHeader", requestHeader(acc, action))
+    }
+
     fun postRaw(path: String, body: JSONObject, token: String? = null): HttpResult {
         return HttpClient.requestJson(
             method = "POST",

@@ -29,24 +29,28 @@ object CommerceApi {
         return NcellClient.postAccepting("/v1.0/accountmgt/manual-recharge", body, acc.accessToken, false)
     }
 
-    fun rechargeRates(acc: AccountSession): JSONObject {
-        val body = JSONObject().apply {
-            put("requestHeader", NcellClient.requestHeader(acc, "RECHARGE_RATES_ACTION"))
-        }
-        return NcellClient.postAccepting("/v1.0/paymentmgt/admin/recharge/query-rates", body, acc.accessToken, false)
-    }
+    fun rechargeRates(acc: AccountSession): JSONObject =
+        NcellClient.postAccepting(
+            "/v1.0/paymentmgt/admin/recharge/query-rates",
+            NcellClient.body(acc, "RECHARGE_RATES_ACTION"),
+            acc.accessToken,
+            false,
+        )
 
-    fun rechargeQuickAmounts(acc: AccountSession): JSONObject {
-        val body = JSONObject().apply {
-            put("requestHeader", NcellClient.requestHeader(acc, "RECHARGE_RATES_ACTION"))
-        }
-        return NcellClient.post("/v1.0/offermgt/recharge-quick-amount", body, acc.accessToken)
-    }
+    fun rechargeQuickAmounts(acc: AccountSession): JSONObject =
+        NcellClient.post(
+            "/v1.0/offermgt/recharge-quick-amount",
+            NcellClient.body(acc, "RECHARGE_RATES_ACTION"),
+            acc.accessToken,
+        )
 
-    fun paymentGateways(acc: AccountSession): JSONObject {
-        val body = JSONObject().put("requestHeader", NcellClient.requestHeader(acc, "LINK_ACCOUNT_ACTION"))
-        return NcellClient.postAccepting("/v1.0/paymentmgt/payment-gateway-details", body, acc.accessToken, true)
-    }
+    fun paymentGateways(acc: AccountSession): JSONObject =
+        NcellClient.postAccepting(
+            "/v1.0/paymentmgt/payment-gateway-details",
+            NcellClient.body(acc, "LINK_ACCOUNT_ACTION"),
+            acc.accessToken,
+            true,
+        )
 
     private val paymentSequence = java.util.concurrent.atomic.AtomicLong()
 
@@ -146,12 +150,13 @@ object CommerceApi {
         return NcellClient.postAccepting("/v1.0/accountmgt/request-for-balance", body, acc.accessToken, false)
     }
 
-    fun balanceRequests(acc: AccountSession): JSONObject {
-        val body = JSONObject().apply {
-            put("requestHeader", NcellClient.requestHeader(acc, "BALANCE_TRANSFER_REQUEST"))
-        }
-        return NcellClient.postAccepting("/v1.0/accountmgt/request-for-balance/query", body, acc.accessToken, false)
-    }
+    fun balanceRequests(acc: AccountSession): JSONObject =
+        NcellClient.postAccepting(
+            "/v1.0/accountmgt/request-for-balance/query",
+            NcellClient.body(acc, "BALANCE_TRANSFER_REQUEST"),
+            acc.accessToken,
+            false,
+        )
 
     fun respondBalanceRequest(acc: AccountSession, requestId: String, accept: Boolean): JSONObject {
         val body = JSONObject().apply {

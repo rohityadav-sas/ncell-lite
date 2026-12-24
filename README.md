@@ -24,7 +24,7 @@
 Because `ncell-lite` is open-source and has **zero third-party libraries**, you can audit every single line of code yourself:
 
 - **Direct HTTPS only:** Talks strictly to official Ncell endpoints (`sca.ncell.com.np`, etc.) and zero third-party analytics, or ads.
-- **Hardware-encrypted local sessions:** Access & refresh tokens are encrypted at rest with **AES-256-GCM** using a key generated inside `AndroidKeyStore` ([Crypto.kt](app/src/main/java/com/ncell/mod/core/Crypto.kt)), with `android:allowBackup="false"`.
+- **Hardware-encrypted local sessions:** Access & refresh tokens are encrypted at rest with **AES-256-GCM** using a key generated inside `AndroidKeyStore` ([Crypto.kt](app/src/main/java/com/ncell/mod/core/Crypto.kt)), with `android:allowBackup="false"`. The instant-startup account cache (profile, balance, history, linked numbers) is encrypted with the same key; only the active-number hint used for first-frame startup stays plain.
 - **Minimal permissions:**
 
 | Permission | Required? | Purpose |

@@ -296,8 +296,8 @@ class PacksScreen(app: AppNavigator, private val initialCategory: String? = null
         renderList()
         launch(
             work = {
-                val cached = app.store.readCache(number, "plans_all", cacheTtlMs)
-                (cached ?: app.store.readCache(number, "plans_all")) to (cached == null)
+                val cached = app.store.readCache(number, "plans_all")
+                cached to !app.store.isFresh(number, "plans_all", cacheTtlMs)
             },
             onSuccess = { (data, stale) ->
                 if (generation != fetchGeneration || number != app.store.activeMsisdnHint()) return@launch
@@ -954,53 +954,17 @@ class PacksScreen(app: AppNavigator, private val initialCategory: String? = null
         return card
     }
 
-    private fun buildCompactResourceStrip(accounts: List<MetricCol>): LinearLayout {
-        val items = accounts.take(3)
-        return Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
+    private fun buildCompactResourceStrip(accounts: List<MetricCol>): LinearLayout =
+        buildResourceStrip(
+            ctx, accounts,
+            dividerHeightDp = 26f, dividerColor = 0xFFE8E2F0.toInt(),
+            iconSizeDp = 13f, iconStrokeDp = 1.6f,
+            valueSizeSp = 13f, unitSizeSp = 10, labelSizeSp = 10.5f,
+            tinted = true, labelGapDp = 2f,
+        ).apply {
             background = Theme.roundRect(ctx, 0xFFF8F6FC.toInt(), 10f)
             setPadding(Theme.dp(ctx, 10f), Theme.dp(ctx, 8f), Theme.dp(ctx, 10f), Theme.dp(ctx, 8f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            for ((k, m) in items.withIndex()) {
-                if (k > 0) addView(Ui.vDivider(ctx, 26f, 0xFFE8E2F0.toInt()))
-                val tint = when (m.icon) {
-                    IconType.DATA -> Theme.PURPLE
-                    IconType.PHONE, IconType.SHIELD -> 0xFF00838F.toInt()
-                    IconType.SMS -> 0xFFD81B60.toInt()
-                    IconType.GIFT -> Theme.PURPLE
-                    else -> Theme.TEXT_SECONDARY
-                }
-                val weight = when {
-                    items.size == 3 && m.icon == IconType.DATA -> 1.08f
-                    items.size == 3 && m.icon == IconType.PHONE -> 1.26f
-                    items.size == 3 && m.icon == IconType.SMS -> 0.78f
-                    else -> 1f
-                }
-                val col = Ui.vBox(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight)
-                    val lp = if (k > 0) Theme.dp(ctx, 8f) else 0
-                    val rp = if (k < items.size - 1) Theme.dp(ctx, 6f) else 0
-                    setPadding(lp, 0, rp, 0)
-                    val valRow = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
-                        addView(Ui.iconView(ctx, m.icon, tint, 13f, 1.6f))
-                        addView(Ui.spacer(ctx, wDp = 4f))
-                        val combined = if (m.unit.isNotEmpty()) "${m.amount} ${m.unit}" else m.amount
-                        val span = SpannableString(combined).apply {
-                            if (m.unit.isNotEmpty()) {
-                                val start = m.amount.length
-                                setSpan(ForegroundColorSpan(Theme.TEXT_SECONDARY), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                setSpan(AbsoluteSizeSpan(10, true), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            }
-                        }
-                        addView(Ui.tv(ctx, span, 13f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD, maxLines = 1))
-                    }
-                    addView(valRow)
-                    addView(Ui.spacer(ctx, 2f))
-                    addView(Ui.tv(ctx, m.label, 10.5f, Theme.TEXT_SECONDARY, maxLines = 1))
-                }
-                addView(col)
-            }
         }
-    }
 
     data class MetricCol(val icon: IconType, val amount: String, val unit: String, val label: String)
 
@@ -1325,51 +1289,14 @@ class PacksScreen(app: AppNavigator, private val initialCategory: String? = null
             }
         }
 
-        private fun buildColoredMetricsStrip(ctx: android.content.Context, accounts: List<MetricCol>): LinearLayout {
-            val items = accounts.take(3)
-            return Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                for ((k, m) in items.withIndex()) {
-                    if (k > 0) addView(Ui.vDivider(ctx, 28f, 0xFFE5DDF0.toInt()))
-                    val tint = when (m.icon) {
-                        IconType.DATA -> Theme.PURPLE
-                        IconType.PHONE, IconType.SHIELD -> 0xFF00838F.toInt()
-                        IconType.SMS -> 0xFFD81B60.toInt()
-                        IconType.GIFT -> Theme.PURPLE
-                        else -> Theme.TEXT_SECONDARY
-                    }
-                    val weight = when {
-                        items.size == 3 && m.icon == IconType.DATA -> 1.08f
-                        items.size == 3 && m.icon == IconType.PHONE -> 1.26f
-                        items.size == 3 && m.icon == IconType.SMS -> 0.78f
-                        else -> 1f
-                    }
-                    val col = Ui.vBox(ctx).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight)
-                        val lp = if (k > 0) Theme.dp(ctx, 8f) else 0
-                        val rp = if (k < items.size - 1) Theme.dp(ctx, 6f) else 0
-                        setPadding(lp, 0, rp, 0)
-                        val valRow = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
-                            addView(Ui.iconView(ctx, m.icon, tint, 13.5f, 1.6f))
-                            addView(Ui.spacer(ctx, wDp = 4f))
-                            val combined = if (m.unit.isNotEmpty()) "${m.amount} ${m.unit}" else m.amount
-                            val span = SpannableString(combined).apply {
-                                if (m.unit.isNotEmpty()) {
-                                    val start = m.amount.length
-                                    setSpan(ForegroundColorSpan(Theme.TEXT_SECONDARY), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                    setSpan(AbsoluteSizeSpan(10, true), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                }
-                            }
-                            addView(Ui.tv(ctx, span, 13.5f, Theme.TEXT_PRIMARY, weight = FontWeight.SEMIBOLD, maxLines = 1))
-                        }
-                        addView(valRow)
-                        addView(Ui.spacer(ctx, 2f))
-                        addView(Ui.tv(ctx, m.label, 10.5f, Theme.TEXT_SECONDARY, maxLines = 1))
-                    }
-                    addView(col)
-                }
-            }
-        }
+        private fun buildColoredMetricsStrip(ctx: android.content.Context, accounts: List<MetricCol>): LinearLayout =
+            buildResourceStrip(
+                ctx, accounts,
+                dividerHeightDp = 28f, dividerColor = 0xFFE5DDF0.toInt(),
+                iconSizeDp = 13.5f, iconStrokeDp = 1.6f,
+                valueSizeSp = 13.5f, unitSizeSp = 10, labelSizeSp = 10.5f,
+                tinted = true, labelGapDp = 2f,
+            )
 
         /** Extract exact cashback percentage (e.g. "20%", "15%", "10%") when offer is a Cashback/Cash Firta pack. */
         fun extractCashbackPct(offerBadge: String): String? {
@@ -1466,42 +1393,85 @@ class PacksScreen(app: AppNavigator, private val initialCategory: String? = null
             }
         }
 
-        fun buildMetricsStrip(ctx: android.content.Context, accounts: List<MetricCol>): LinearLayout {
+        fun buildMetricsStrip(ctx: android.content.Context, accounts: List<MetricCol>): LinearLayout =
+            buildResourceStrip(
+                ctx, accounts,
+                dividerHeightDp = 38f, dividerColor = Theme.DIVIDER,
+                iconSizeDp = 13.5f, iconStrokeDp = 1.45f,
+                valueSizeSp = 13.5f, unitSizeSp = 11, labelSizeSp = 11f,
+                tinted = false, labelGapDp = 4f,
+                valueWeight = FontWeight.MEDIUM, uppercaseLabel = true,
+                phoneWeight = 1.24f, smsWeight = 0.82f, rightPadDp = 4f,
+                topGravity = true,
+            )
+
+        /**
+         * Single implementation of the pack resource strip (data/voice/SMS
+         * columns) shared by the pack card, pack detail sheet and confirm
+         * screen; the wrappers above only pass their visual differences.
+         */
+        private fun buildResourceStrip(
+            ctx: android.content.Context,
+            accounts: List<MetricCol>,
+            dividerHeightDp: Float,
+            dividerColor: Int,
+            iconSizeDp: Float,
+            iconStrokeDp: Float,
+            valueSizeSp: Float,
+            unitSizeSp: Int,
+            labelSizeSp: Float,
+            tinted: Boolean,
+            labelGapDp: Float,
+            valueWeight: FontWeight = FontWeight.SEMIBOLD,
+            uppercaseLabel: Boolean = false,
+            phoneWeight: Float = 1.26f,
+            smsWeight: Float = 0.78f,
+            rightPadDp: Float = 6f,
+            topGravity: Boolean = false,
+        ): LinearLayout {
             val items = accounts.take(3)
-            return Ui.hBox(ctx, Gravity.TOP).apply {
+            return Ui.hBox(ctx, if (topGravity) Gravity.TOP else Gravity.CENTER_VERTICAL).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
                 for ((k, m) in items.withIndex()) {
-                    if (k > 0) addView(Ui.vDivider(ctx, 38f, Theme.DIVIDER))
+                    if (k > 0) addView(Ui.vDivider(ctx, dividerHeightDp, dividerColor))
+                    val tint = if (!tinted) Theme.TEXT_SECONDARY else when (m.icon) {
+                        IconType.DATA -> Theme.PURPLE
+                        IconType.PHONE, IconType.SHIELD -> 0xFF00838F.toInt()
+                        IconType.SMS -> 0xFFD81B60.toInt()
+                        IconType.GIFT -> Theme.PURPLE
+                        else -> Theme.TEXT_SECONDARY
+                    }
                     val weight = when {
                         items.size == 3 && m.icon == IconType.DATA -> 1.08f
-                        items.size == 3 && m.icon == IconType.PHONE -> 1.24f
-                        items.size == 3 && m.icon == IconType.SMS -> 0.82f
+                        items.size == 3 && m.icon == IconType.PHONE -> phoneWeight
+                        items.size == 3 && m.icon == IconType.SMS -> smsWeight
                         else -> 1f
                     }
                     val col = Ui.vBox(ctx).apply {
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight)
                         val leftPad = if (k > 0) Theme.dp(ctx, 8f) else 0
-                        val rightPad = if (k < items.size - 1) Theme.dp(ctx, 4f) else 0
+                        val rightPad = if (k < items.size - 1) Theme.dp(ctx, rightPadDp) else 0
                         setPadding(leftPad, 0, rightPad, 0)
                         val valRow = Ui.hBox(ctx, Gravity.CENTER_VERTICAL).apply {
-                            addView(Ui.iconView(ctx, m.icon, Theme.TEXT_SECONDARY, 13.5f, 1.45f))
+                            addView(Ui.iconView(ctx, m.icon, tint, iconSizeDp, iconStrokeDp))
                             addView(Ui.spacer(ctx, wDp = 4f))
                             val combined = if (m.unit.isNotEmpty()) "${m.amount} ${m.unit}" else m.amount
                             val span = SpannableString(combined).apply {
                                 if (m.unit.isNotEmpty()) {
                                     val start = m.amount.length
                                     setSpan(ForegroundColorSpan(Theme.TEXT_SECONDARY), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                    setSpan(AbsoluteSizeSpan(11, true), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                    setSpan(AbsoluteSizeSpan(unitSizeSp, true), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                                 }
                             }
-                            addView(Ui.tv(ctx, span, 13.5f, Theme.TEXT_PRIMARY, weight = FontWeight.MEDIUM, maxLines = 1))
+                            addView(Ui.tv(ctx, span, valueSizeSp, Theme.TEXT_PRIMARY, weight = valueWeight, maxLines = 1))
                         }
                         addView(valRow)
-                        addView(Ui.spacer(ctx, 4f))
-                        addView(Ui.tv(ctx, m.label.uppercase(Locale.US), 11f, Theme.TEXT_SECONDARY, maxLines = 1))
+                        addView(Ui.spacer(ctx, labelGapDp))
+                        val label = if (uppercaseLabel) m.label.uppercase(Locale.US) else m.label
+                        addView(Ui.tv(ctx, label, labelSizeSp, Theme.TEXT_SECONDARY, maxLines = 1))
                     }
                     addView(col)
                 }
@@ -1654,6 +1624,117 @@ class PacksScreen(app: AppNavigator, private val initialCategory: String? = null
                 else -> rawU
             }
             return "$v $u".trim()
+        }
+
+        /**
+         * The daily free 100MB pack, matched conservatively in this one place.
+         * Adjust here if Ncell renames/reprices it. A pack only qualifies when
+         * ALL of these hold, so a missing price field (which [packPriceNum]
+         * reads as 0) can never pin the wrong pack:
+         *  - an explicit price field is present and parses to exactly 0
+         *  - validity is exactly 1 day (or 24 hours)
+         *  - data is exactly 100 MB (structured account, else title/description)
+         *  - subscription code and name are present (subscribe needs both)
+         * If two different packs tie for best match, returns null rather than
+         * guessing: Home then simply does not show the card.
+         */
+        fun findFreeDailyDataPack(plans: JSONObject): JSONObject? {
+            val byCode = LinkedHashMap<String, Pair<JSONObject, Int>>()
+            fun consider(pkg: JSONObject) {
+                val score = freeDailyDataPackScore(pkg) ?: return
+                val code = pkg.optJSONObject("techInfo").str("subscriptionCode")
+                    .ifEmpty { pkg.str("subscriptionCode") }
+                val prev = byCode[code]
+                if (prev == null || score > prev.second) byCode[code] = pkg to score
+            }
+            for (key in arrayOf("availablePackages", "bestOffers")) {
+                val arr = plans.optJSONArray(key) ?: continue
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(::consider)
+            }
+            val ranked = byCode.values.sortedByDescending { it.second }
+            if (ranked.isEmpty()) return null
+            if (ranked.size > 1 && ranked[0].second == ranked[1].second) return null
+            return ranked[0].first
+        }
+
+        /** True when [pkg] alone passes every free-daily-pack check above. */
+        fun isFreeDailyDataPack(pkg: JSONObject): Boolean = freeDailyDataPackScore(pkg) != null
+
+        private fun freeDailyDataPackScore(pkg: JSONObject): Int? {
+            // Explicit zero price only: absent/blank/unparseable never qualifies.
+            val priceRaw = pkg.optJSONObject("productOfferingPrice")?.opt("price")
+                ?: pkg.optJSONArray("productOfferingPriceList")?.optJSONObject(0)?.opt("price")
+                ?: return null
+            if (priceRaw === JSONObject.NULL) return null
+            val price = priceRaw.toString().trim().toDoubleOrNull() ?: return null
+            if (price != 0.0) return null
+
+            val code = pkg.optJSONObject("techInfo").str("subscriptionCode")
+                .ifEmpty { pkg.str("subscriptionCode") }
+            if (code.isEmpty() || packTitle(pkg) == "Ncell Pack") return null
+
+            if (!isExactlyOneDay(pkg)) return null
+
+            var score = 0
+            when (structuredDataMb(pkg)) {
+                100.0 -> score += 4
+                null -> {
+                    val text = "${packTitle(pkg)}\n${packDesc(pkg)}"
+                    if (!Regex("(?<!\\d)100\\s*MB\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                        return null
+                    }
+                    score += 2
+                }
+                else -> return null
+            }
+            val category = pkg.str("categoryName")
+            if (category.contains("DATA", true) || category.equals("Best Offer", true)) score += 1
+            if (category.equals("VOICE", true) || category.equals("SMS", true)) return null
+            val title = packTitle(pkg)
+            if (title.contains("free", true) || title.contains("daily", true)) score += 1
+            if (pkg.optInt("dailyLimit", 0) == 1) score += 1
+            return score
+        }
+
+        private fun isExactlyOneDay(pkg: JSONObject): Boolean {
+            val tech = pkg.optJSONObject("techInfo") ?: return false
+            val value = tech.str("validity")
+            val uom = tech.str("validityUom")
+            val num = value.toDoubleOrNull()
+            if (num != null) {
+                return when {
+                    uom.equals("DAY", true) || uom.equals("DAYS", true) -> num == 1.0
+                    uom.equals("HOUR", true) || uom.equals("HOURS", true) ||
+                        uom.equals("HR", true) || uom.equals("HRS", true) -> num == 24.0
+                    else -> false
+                }
+            }
+            // Normalized Best Offers carry e.g. validity="1 DAY", validityUom="".
+            val m = Regex("^(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)$").matchEntire(value.trim()) ?: return false
+            val n = m.groupValues[1].toDoubleOrNull() ?: return false
+            return when (m.groupValues[2].uppercase(Locale.US)) {
+                "DAY", "DAYS" -> n == 1.0
+                "HOUR", "HOURS", "HR", "HRS" -> n == 24.0
+                else -> false
+            }
+        }
+
+        /** Structured DATA account size in MB, or null when the pack has none. */
+        private fun structuredDataMb(pkg: JSONObject): Double? {
+            val arr = pkg.optJSONArray("accounts") ?: return null
+            for (i in 0 until arr.length()) {
+                val a = arr.optJSONObject(i) ?: continue
+                if (!a.str("accountType").contains("DATA", true)) continue
+                val amount = a.str("amount").replace(",", "").toDoubleOrNull() ?: continue
+                return when (a.str("amountUom").uppercase(Locale.US)) {
+                    "MB" -> amount
+                    "GB" -> amount * 1024.0
+                    "KB" -> amount / 1024.0
+                    "" -> amount // data accounts default to MB elsewhere in the app
+                    else -> null
+                }
+            }
+            return null
         }
     }
 }
