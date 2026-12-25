@@ -12,6 +12,13 @@ if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = tr
     throw GradleException("Release signing is not configured. Run scripts/setup-keys.sh (Linux) or scripts\\setup-keys.ps1 (Windows) first.")
 }
 
+val appVersionName = providers.gradleProperty("ncell.version").get().trim()
+val versionParts = appVersionName.split('.').mapNotNull { it.toIntOrNull() }
+require(versionParts.size == 3 && versionParts.all { it >= 0 } && versionParts[1] < 100 && versionParts[2] < 100) {
+    "ncell.version in gradle.properties must be X.Y.Z with Y,Z < 100 (got '$appVersionName')"
+}
+val appVersionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+
 android {
     namespace = "com.ncell.mod"
     compileSdk = 36
@@ -19,8 +26,8 @@ android {
         applicationId = "com.ncell.mod"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
     signingConfigs {
         if (releaseSigningReady) create("release") {

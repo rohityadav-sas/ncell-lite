@@ -1,3 +1,5 @@
+# Build and lint on push/PR; automatically sign and publish a GitHub Release
+# whenever `ncell.version` in `gradle.properties` on `main` does not yet have a release.
 name: Android CI
 
 on:
@@ -7,10 +9,47 @@ on:
 
 concurrency:
   group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  version:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: gradle.properties
+          sparse-checkout-cone-mode: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(sed -n 's/^ncell\.version=\([^[:space:]]*\)/\1/p' gradle.properties | head -n1)
+          if ! printf '%s' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid or missing ncell.version in gradle.properties (got '$ver')"
+            exit 1
+          fi
+          tag="v$ver"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; skipping publish."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag $tag exists without a GitHub Release; resolve it manually."
+            exit 1
+          else
+            echo "New version $tag detected; scheduling signed release."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: version
+    if: always() && (github.event_name == 'pull_request' || (needs.version.result == 'success' && needs.version.outputs.release == 'false'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -22,6 +61,85 @@ jobs:
       - name: Build Debug APK & Run Lint
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug lintDebug --no-daemon
+          ./gradlew :app:assembleDebug :app:lintDebug --no-daemon
       - name: Print Debug APK Size
         run: ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode release keystore
+        env:
+          NCELL_KEYSTORE_BASE64: ${{ secrets.NCELL_KEYSTORE_BASE64 }}
+          NCELL_STORE_PASSWORD: ${{ secrets.NCELL_STORE_PASSWORD }}
+          NCELL_KEY_ALIAS: ${{ secrets.NCELL_KEY_ALIAS }}
+          NCELL_KEY_PASSWORD: ${{ secrets.NCELL_KEY_PASSWORD }}
+        run: |
+          if [ -z "$NCELL_KEYSTORE_BASE64" ] || [ -z "$NCELL_STORE_PASSWORD" ] || [ -z "$NCELL_KEY_ALIAS" ] || [ -z "$NCELL_KEY_PASSWORD" ]; then
+            echo "::error::Missing signing secrets (NCELL_KEYSTORE_BASE64, NCELL_STORE_PASSWORD, NCELL_KEY_ALIAS, NCELL_KEY_PASSWORD)"
+            exit 1
+          fi
+          mkdir -p signing
+          chmod 700 signing
+          printf '%s' "$NCELL_KEYSTORE_BASE64" | base64 -d > signing/key.p12
+          chmod 600 signing/key.p12
+          {
+            printf 'storeFile=signing/key.p12\n'
+            printf 'storePassword=%s\n' "$NCELL_STORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$NCELL_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$NCELL_KEY_PASSWORD"
+          } > keystore.properties
+          chmod 600 keystore.properties
+      - name: Lint & Build Signed Release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:lintDebug :app:assembleRelease --no-daemon
+      - name: Clean signing files
+        if: always()
+        run: rm -rf signing/key.p12 keystore.properties
+      - name: Verify APK signature & package assets
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          apksigner=$(ls -1 "${ANDROID_HOME}/build-tools/"*/apksigner | sort -V | tail -n1)
+          "$apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          mkdir -p dist
+          apk="dist/ncell-lite-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          (cd dist && sha256sum "$(basename "$apk")" > SHA256SUMS)
+          ls -lh dist/
+          cat dist/SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          notes=""
+          if [ -f CHANGELOG.md ]; then
+            awk -v tag="$TAG" '
+              $0 ~ "^##[[:space:]]+" tag "([[:space:]]|$)" { found=1; next }
+              found && /^##[[:space:]]+/ { exit }
+              found { print }
+            ' CHANGELOG.md > release_notes.md
+            if [ -s release_notes.md ] && grep -q '[^[:space:]]' release_notes.md; then
+              notes="release_notes.md"
+            fi
+          fi
+          args=("$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --target "$GITHUB_SHA")
+          if [ -n "$notes" ]; then
+            gh release create "${args[@]}" --notes-file "$notes"
+          else
+            gh release create "${args[@]}" --generate-notes
+          fi
