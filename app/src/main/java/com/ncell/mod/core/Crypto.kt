@@ -31,20 +31,34 @@ object Crypto {
         return Base64.encodeToString(encrypted, Base64.NO_WRAP)
     }
 
+    // The KeyStore key handle is cached after first use: reopening the
+    // KeyStore on every cache read/write was the main cost of local crypto,
+    // while AES-GCM itself on a few KB is negligible.
+    @Volatile
+    private var cachedStoreKey: SecretKey? = null
+
     private fun getOrCreateStoreKey(): SecretKey {
-        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey)?.let { return it }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-            KEYSTORE_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        gen.init(spec)
-        return gen.generateKey()
+        cachedStoreKey?.let { return it }
+        return synchronized(this) {
+            cachedStoreKey?.let { return@synchronized it }
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+            val key = existing ?: run {
+                val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                val spec = KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                gen.init(spec)
+                gen.generateKey()
+            }
+            cachedStoreKey = key
+            key
+        }
     }
 
     fun encryptLocal(plaintext: String): String {
@@ -57,6 +71,13 @@ object Crypto {
         System.arraycopy(iv, 0, out, 1, iv.size)
         System.arraycopy(ct, 0, out, 1 + iv.size, ct.size)
         return Base64.encodeToString(out, Base64.NO_WRAP)
+    }
+
+    /** Like [encryptLocal] but returns null instead of throwing, for cache writes. */
+    fun encryptLocalOrNull(plaintext: String): String? = try {
+        encryptLocal(plaintext)
+    } catch (_: Throwable) {
+        null
     }
 
     fun decryptLocal(blob: String): String? {

@@ -129,11 +129,11 @@ object AccountApi {
                     if (idStr.isNotEmpty() && !seenIds.add(idStr)) continue
                     val subCode = pkg.optJSONObject("techInfo")?.optString("subscriptionCode").orEmpty()
                     if (subCode.isNotEmpty() && idStr.isNotEmpty()) codeToId[subCode] = idStr
-                    val copy = JSONObject(pkg.toString()).apply {
-                        put("categoryId", target.tagId)
-                        put("categoryName", target.displayName)
-                    }
-                    merged.put(copy)
+                    // pkg is a fresh response object; tag it in place
+                    // instead of deep-copying every pack through toString().
+                    pkg.put("categoryId", target.tagId)
+                    pkg.put("categoryName", target.displayName)
+                    merged.put(pkg)
                 }
             }
 
